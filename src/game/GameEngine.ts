@@ -4,6 +4,7 @@ import {
   PlayerMeshParts,
   TEXTURES,
   createBarrelMesh,
+  createBloodPoolMesh,
   createCrateMesh,
   createDeadTreeMesh,
   createEnemyMesh,
@@ -34,7 +35,6 @@ interface BoxCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
-  maxY?: number;
 }
 
 interface Obstacle {
@@ -66,13 +66,30 @@ interface EnemyEntity {
   y: number;
   z: number;
   yaw: number;
+  walkPhase: number;
   staggerTimer: number;
+  staggerType: 'head' | 'legs';
   attackCooldown: number;
   windupTimer: number;
+  windupDuration: number;
+  swingTimer: number;
   knockbackVx: number;
   knockbackVz: number;
   hitFlash: number;
   parts: EnemyMeshParts;
+}
+
+interface CorpseEntity {
+  parts: EnemyMeshParts;
+  bloodPool: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
+  fallDir: number; // -1 backwards, +1 forwards
+  age: number;
+  maxAge: number;
+  lootSpawned: boolean;
+  pendingLoot: Array<{ type: PickupType; amount: number; label: string; dx: number; dz: number }>;
 }
 
 interface PickupEntity {
@@ -163,12 +180,15 @@ export class GameEngine {
 
   // Player state
   private leon: PlayerMeshParts;
+  private playerLight: THREE.PointLight;
   private playerX = 0;
   private playerY = 0;
   private playerZ = 0;
   private yaw = Math.PI;
   private pitch = 0.06;
   private hp = 100;
+  private aimBlend = 0; // 0 = explore, 1 = full two-handed aim
+  private recoilKick = 0;
   private fireCooldown = 0;
   private reloadTimer = 0;
   private meleeTimer = 0;
@@ -191,6 +211,7 @@ export class GameEngine {
   private boxColliders: BoxCollider[] = [];
   private props: BreakableProp[] = [];
   private enemies: EnemyEntity[] = [];
+  private corpses: CorpseEntity[] = [];
   private pickups: PickupEntity[] = [];
   private interactables: Interactable[] = [];
   private particles: Particle[] = [];
@@ -255,15 +276,20 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.32;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, 160);
 
     this.leon = createLeonMesh();
     this.scene.add(this.leon.root);
-    this.scene.add(this.worldGroup);
 
+    // Tactical fill light attached to Leon so interiors & enemies are always clearly visible
+    this.playerLight = new THREE.PointLight(0xffe8cc, 1.8, 16);
+    this.playerLight.position.set(0, 2.0, 0.6);
+    this.leon.root.add(this.playerLight);
+
+    this.scene.add(this.worldGroup);
     window.addEventListener('resize', this.handleResize);
   }
 
@@ -275,7 +301,7 @@ export class GameEngine {
 
   public syncSave(save: SaveData): void {
     this.save = save;
-    updateWeaponVisual(this.leon.weaponMesh, this.save.equippedWeapon);
+    updateWeaponVisual(this.leon.weaponMesh, this.leon.muzzleTip, this.save.equippedWeapon);
   }
 
   public getCurrentStage(): StageConfig | null {
@@ -315,6 +341,8 @@ export class GameEngine {
     this.yaw = Math.PI;
     this.pitch = 0.05;
     this.hp = this.save.maxHealth;
+    this.aimBlend = 0;
+    this.recoilKick = 0;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.meleeTimer = 0;
@@ -337,7 +365,7 @@ export class GameEngine {
     this.feedMessages = [];
 
     this.showBanner(stage.cnTitle, 3.2);
-    updateWeaponVisual(this.leon.weaponMesh, this.save.equippedWeapon);
+    updateWeaponVisual(this.leon.weaponMesh, this.leon.muzzleTip, this.save.equippedWeapon);
     this.sound.startAmbient();
 
     this.running = true;
@@ -347,7 +375,6 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
     this.loop(this.lastTime);
 
-    // Trigger opening story codec if available
     if (stage.codecIntro.length > 0) {
       this.setPaused(true);
       this.onOpenCodec(stage);
@@ -375,38 +402,23 @@ export class GameEngine {
     this.boxColliders = [];
     this.props = [];
     this.enemies = [];
+    this.corpses = [];
     this.pickups = [];
     this.interactables = [];
     this.particles = [];
     this.dustPoints = null;
   }
 
-  /**
-   * 3D Elevation Height Map:
-   * - East Watchtower Deck: x in [10, 17], z in [-5, 5] => y = 2.5
-   * - East Wooden Ramp:     x in [4.5, 10], z in [-2.2, 2.2] => smooth ramp 0 -> 2.5
-   * - North Stone Terrace:  x in [-6.5, 6.5], z in [-24, -14] => y = 1.6
-   * - North Stone Stairs:   x in [-3.2, 3.2], z in [-14, -10] => smooth ramp 0 -> 1.6
-   * - Cabin Wood Floor:     inside cabins => y = 0.16
-   */
   public getGroundHeight(x: number, z: number): number {
-    // East watchtower platform
     if (x >= 10 && x <= 17 && z >= -5 && z <= 5) return 2.5;
-    // East ramp
     if (x >= 4.5 && x < 10 && z >= -2.3 && z <= 2.3) {
-      const t = (x - 4.5) / 5.5;
-      return THREE.MathUtils.clamp(t, 0, 1) * 2.5;
+      return THREE.MathUtils.clamp((x - 4.5) / 5.5, 0, 1) * 2.5;
     }
-    // North altar terrace
     if (x >= -6.5 && x <= 6.5 && z >= -24 && z <= -14) return 1.6;
-    // North stairs
     if (x >= -3.2 && x <= 3.2 && z > -14 && z <= -10) {
-      const t = (-10 - z) / 4.0;
-      return THREE.MathUtils.clamp(t, 0, 1) * 1.6;
+      return THREE.MathUtils.clamp((-10 - z) / 4.0, 0, 1) * 1.6;
     }
-    // Safe cabin interior floor
     if (x >= -17.6 && x <= -10.4 && z >= 0.8 && z <= 7.2) return 0.16;
-    // Supply shed interior floor
     if (x >= -16.6 && x <= -9.4 && z >= -15.2 && z <= -8.8) return 0.16;
     return 0;
   }
@@ -427,14 +439,17 @@ export class GameEngine {
   }
 
   private buildStageEnvironment(stage: StageConfig): void {
-    this.scene.background = new THREE.Color(stage.skyColor);
-    this.scene.fog = new THREE.FogExp2(stage.fogColor, 0.025);
+    // Brighter, readable RE4 overcast twilight palette
+    const skyCol = new THREE.Color(stage.skyColor).lerp(new THREE.Color(0x525866), 0.45);
+    const fogCol = new THREE.Color(stage.fogColor).lerp(new THREE.Color(0x63605a), 0.42);
+    this.scene.background = skyCol;
+    this.scene.fog = new THREE.FogExp2(fogCol.getHex(), 0.013);
 
-    const hemi = new THREE.HemisphereLight(0x9ca6b8, 0x3b2f24, stage.ambientIntensity);
+    const hemi = new THREE.HemisphereLight(0xdce6f5, 0x70604c, Math.max(1.2, stage.ambientIntensity + 0.6));
     this.worldGroup.add(hemi);
 
-    const dir = new THREE.DirectionalLight(stage.id === 3 ? 0xa3b8e8 : 0xffdfc2, 1.05);
-    dir.position.set(20, 32, 16);
+    const dir = new THREE.DirectionalLight(stage.id === 3 ? 0xcce0ff : 0xfff0dc, 1.55);
+    dir.position.set(20, 34, 18);
     dir.castShadow = true;
     dir.shadow.mapSize.set(1024, 1024);
     dir.shadow.camera.near = 2;
@@ -446,27 +461,26 @@ export class GameEngine {
     dir.shadow.camera.bottom = -d;
     this.worldGroup.add(dir);
 
-    // Base Ground
+    // Base Ground (no double-darkening tint!)
     const groundTex = stage.id === 4 ? TEXTURES.stone.clone() : TEXTURES.dirt.clone();
     groundTex.needsUpdate = true;
     groundTex.repeat.set(24, 24);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(stage.arenaRadius * 2.5, stage.arenaRadius * 2.5),
-      new THREE.MeshStandardMaterial({ map: groundTex, color: stage.groundColor, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ map: groundTex, color: 0xe8dfd2, roughness: 0.92 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.worldGroup.add(ground);
 
-    // 1. EAST ELEVATED WATCHTOWER + RAMP (3D Verticality!)
-    const plankMat = new THREE.MeshStandardMaterial({ map: TEXTURES.planks, roughness: 0.88 });
+    // 1. EAST ELEVATED WATCHTOWER + RAMP
+    const plankMat = new THREE.MeshStandardMaterial({ map: TEXTURES.planks, roughness: 0.85 });
     const deck = new THREE.Mesh(new THREE.BoxGeometry(7.0, 2.5, 10.0), plankMat);
     deck.position.set(13.5, 1.25, 0);
     deck.castShadow = true;
     deck.receiveShadow = true;
     this.worldGroup.add(deck);
 
-    // Wooden ramp connecting x=4.5 (y=0) to x=10 (y=2.5)
     const rampLen = Math.hypot(5.5, 2.5);
     const rampAngle = Math.atan2(2.5, 5.5);
     const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.22, 4.4), plankMat);
@@ -476,17 +490,16 @@ export class GameEngine {
     ramp.castShadow = true;
     this.worldGroup.add(ramp);
 
-    // Watchtower railings & lantern
-    const railMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.9 });
+    const railMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.88 });
     const backRail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 10), railMat);
     backRail.position.set(16.9, 2.95, 0);
     this.worldGroup.add(backRail);
-    const towerLight = new THREE.PointLight(0xff9933, 1.4, 14);
+    const towerLight = new THREE.PointLight(0xffb055, 2.0, 18);
     towerLight.position.set(13.5, 4.2, 0);
     this.worldGroup.add(towerLight);
 
-    // 2. NORTH STONE TERRACE + STAIRS (Puzzle Altar High Ground!)
-    const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.92 });
+    // 2. NORTH STONE TERRACE + STAIRS
+    const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.9 });
     const terrace = new THREE.Mesh(new THREE.BoxGeometry(13.0, 1.6, 10.0), stoneMat);
     terrace.position.set(0, 0.8, -19.0);
     terrace.castShadow = true;
@@ -501,10 +514,9 @@ export class GameEngine {
     stairs.receiveShadow = true;
     this.worldGroup.add(stairs);
 
-    // 3. ENTERABLE SAFE CABIN (West side: x = -14, z = 4, doorway facing +Z)
+    // 3. ENTERABLE SAFE CABIN
     this.addEnterableCabin(-14, 4, 7.2, 6.4);
 
-    // Typewriter Save Point inside Safe Cabin
     const typewriter = createTypewriterMesh();
     typewriter.position.set(-15.8, 0.16, 2.2);
     this.worldGroup.add(typewriter);
@@ -519,7 +531,6 @@ export class GameEngine {
       mesh: typewriter
     });
 
-    // Lore Note (Clue for the Puzzle) inside Safe Cabin
     if (stage.loreNote) {
       const loreMesh = createLoreNoteMesh();
       loreMesh.position.set(-12.0, 0.16, 2.2);
@@ -536,12 +547,11 @@ export class GameEngine {
       });
     }
 
-    // 4. ENTERABLE SUPPLY SHED (Northwest: x = -13, z = -12)
+    // 4. ENTERABLE SUPPLY SHED
     this.addEnterableCabin(-13, -12, 7.2, 6.4);
-    // Treasure hidden inside the supply shed!
     this.spawnPickup('treasure', 800, -13, -13.2, 0.16, '精致红宝石 (800 PTAS)');
 
-    // 5. PUZZLE PEDESTAL on North Stone Terrace
+    // 5. PUZZLE PEDESTAL
     if (stage.puzzle) {
       const pedestal = createPuzzlePedestalMesh();
       pedestal.position.set(0, 1.6, -19.5);
@@ -558,14 +568,14 @@ export class GameEngine {
       });
     }
 
-    // Perimeter stone/wooden boundary walls
+    // Perimeter boundary walls
     const wallCount = 26;
     for (let i = 0; i < wallCount; i++) {
       const angle = (i / wallCount) * Math.PI * 2;
       const r = stage.arenaRadius;
       const wall = new THREE.Mesh(
         new THREE.BoxGeometry(9.2, 3.8, 1.4),
-        new THREE.MeshStandardMaterial({ map: stage.id === 4 ? TEXTURES.stone : TEXTURES.wood, roughness: 0.94 })
+        new THREE.MeshStandardMaterial({ map: stage.id === 4 ? TEXTURES.stone : TEXTURES.wood, roughness: 0.92 })
       );
       wall.position.set(Math.cos(angle) * r, 1.9, Math.sin(angle) * r);
       wall.rotation.y = -angle + Math.PI / 2;
@@ -574,7 +584,7 @@ export class GameEngine {
       this.worldGroup.add(wall);
     }
 
-    // Gnarled Dead Trees + Flickering Torches for RE4 Atmosphere
+    // Gnarled Dead Trees + Flickering Torches
     const rand = this.seededRandom(stage.propSeed);
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + 0.15;
@@ -598,28 +608,28 @@ export class GameEngine {
       const ty = this.getGroundHeight(tx, tz);
       const post = new THREE.Mesh(
         new THREE.CylinderGeometry(0.09, 0.12, 2.3, 6),
-        new THREE.MeshStandardMaterial({ color: 0x3b2616 })
+        new THREE.MeshStandardMaterial({ color: 0x4d331d })
       );
       post.position.set(tx, ty + 1.15, tz);
       const flame = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.18, 0),
-        new THREE.MeshBasicMaterial({ color: 0xff8424 })
+        new THREE.MeshBasicMaterial({ color: 0xff9436 })
       );
       flame.position.set(tx, ty + 2.4, tz);
-      const light = new THREE.PointLight(0xff7b24, 1.5, 16);
+      const light = new THREE.PointLight(0xff9940, 2.2, 20);
       light.position.set(tx, ty + 2.6, tz);
       this.worldGroup.add(post, flame, light);
     }
 
-    // Breakable Crates & Explosive Barrels (including inside cabins & on watchtower!)
+    // Breakable Crates & Explosive Barrels
     const fixedProps: Array<{ kind: 'crate' | 'barrel'; x: number; z: number }> = [
-      { kind: 'crate', x: -15.8, z: 5.5 }, // Inside safe cabin
-      { kind: 'crate', x: -11.5, z: -13.5 }, // Inside supply shed
-      { kind: 'crate', x: 14.5, z: -2.8 }, // On elevated watchtower!
-      { kind: 'barrel', x: 2.5, z: 2.0 }, // Center square red barrel
+      { kind: 'crate', x: -15.8, z: 5.5 },
+      { kind: 'crate', x: -11.5, z: -13.5 },
+      { kind: 'crate', x: 14.5, z: -2.8 },
+      { kind: 'barrel', x: 2.5, z: 2.0 },
       { kind: 'barrel', x: -3.5, z: -5.5 },
-      { kind: 'barrel', x: 11.5, z: 3.2 }, // Watchtower barrel
-      { kind: 'crate', x: 4.5, z: -18.5 }, // North terrace crate
+      { kind: 'barrel', x: 11.5, z: 3.2 },
+      { kind: 'crate', x: 4.5, z: -18.5 },
       { kind: 'crate', x: -4.5, z: 12.5 },
       { kind: 'crate', x: 8.5, z: 12.0 }
     ];
@@ -644,10 +654,8 @@ export class GameEngine {
       });
     }
 
-    // Watchtower High-Ground Treasure/Ammo reward
     this.spawnPickup('ammo_shotgun', 6, 15.2, 2.5, 2.5, '霰弹枪弹药 x6');
 
-    // Mercenaries Time Bonus Crystals (including one on the Watchtower & Terrace!)
     if (stage.isMercenaries) {
       this.spawnPickup('time_bonus', 30, 14.5, 0, 2.5, '时间沙漏 (+30s)');
       this.spawnPickup('time_bonus', 30, 0, -20.5, 1.6, '时间沙漏 (+30s)');
@@ -655,8 +663,8 @@ export class GameEngine {
       this.spawnPickup('time_bonus', 30, 0, 8, 0, '时间沙漏 (+30s)');
     }
 
-    // Floating Atmospheric Ash / Fog Motes
-    const moteCount = 180;
+    // Floating Atmospheric Ash Motes
+    const moteCount = 160;
     const positions = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 60;
@@ -666,10 +674,10 @@ export class GameEngine {
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const moteMat = new THREE.PointsMaterial({
-      color: 0xc9bfa8,
+      color: 0xe6dcc8,
       size: 0.12,
       transparent: true,
-      opacity: 0.45
+      opacity: 0.42
     });
     this.dustPoints = new THREE.Points(moteGeo, moteMat);
     this.worldGroup.add(this.dustPoints);
@@ -683,13 +691,9 @@ export class GameEngine {
     const hw = w / 2;
     const hd = d / 2;
     const t = 0.35;
-    // Back wall
     this.boxColliders.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz - hd + t });
-    // Left wall
     this.boxColliders.push({ minX: cx - hw, maxX: cx - hw + t, minZ: cz - hd, maxZ: cz + hd });
-    // Right wall
     this.boxColliders.push({ minX: cx + hw - t, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd });
-    // Front wall with 2.2m doorway centered at cx
     this.boxColliders.push({ minX: cx - hw, maxX: cx - 1.1, minZ: cz + hd - t, maxZ: cz + hd });
     this.boxColliders.push({ minX: cx + 1.1, maxX: cx + hw, minZ: cz + hd - t, maxZ: cz + hd });
   }
@@ -705,7 +709,6 @@ export class GameEngine {
         return true;
       }
     }
-    // Prevent walking vertically through the sheer cliff edges of the watchtower or terrace
     const nextY = this.getGroundHeight(x, z);
     if (nextY - currentY > 0.75) return true;
     return false;
@@ -753,7 +756,6 @@ export class GameEngine {
       if (this.feedMessages[i].timer <= 0) this.feedMessages.splice(i, 1);
     }
 
-    // Drift dust motes
     if (this.dustPoints) {
       this.dustPoints.rotation.y += dt * 0.015;
     }
@@ -765,6 +767,7 @@ export class GameEngine {
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.hurtFlashTimer > 0) this.hurtFlashTimer -= dt;
     if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 2.5);
+    if (this.recoilKick > 0) this.recoilKick = Math.max(0, this.recoilKick - dt * 6.5);
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
       if (this.muzzleFlashTimer <= 0) this.leon.muzzleFlash.visible = false;
@@ -800,7 +803,6 @@ export class GameEngine {
       this.startReload();
     }
 
-    // Priority 1: Context Kick; Priority 2: World Interactables (Typewriter / Lore / Puzzle)
     const staggeredNear = this.findNearestStaggeredEnemy(3.1);
     const nearInteract = this.findNearestInteractable();
 
@@ -813,10 +815,13 @@ export class GameEngine {
       }
     }
 
-    // Player Movement with 3D elevation & footsteps
+    // Player Movement
     const aiming = inp.aiming && this.kickTimer <= 0;
+    this.aimBlend = THREE.MathUtils.lerp(this.aimBlend, aiming ? 1 : 0, Math.min(1, dt * 14));
+
     const moveSpeed = aiming ? 2.2 : inp.sprint ? 6.6 : 4.6;
-    if (this.kickTimer <= 0 && (Math.abs(inp.moveX) > 0.02 || Math.abs(inp.moveY) > 0.02)) {
+    const isMoving = this.kickTimer <= 0 && (Math.abs(inp.moveX) > 0.02 || Math.abs(inp.moveY) > 0.02);
+    if (isMoving) {
       const forwardX = Math.sin(this.yaw);
       const forwardZ = Math.cos(this.yaw);
       const rightX = -Math.cos(this.yaw);
@@ -832,41 +837,71 @@ export class GameEngine {
         this.stepTimer = inp.sprint ? 0.3 : 0.44;
       }
     } else {
-      this.walkCycle = 0;
+      this.walkCycle = THREE.MathUtils.lerp(this.walkCycle, 0, dt * 8);
     }
 
-    // Smooth elevation tracking
     const targetY = this.getGroundHeight(this.playerX, this.playerZ);
     this.playerY = THREE.MathUtils.lerp(this.playerY, targetY, Math.min(1, dt * 14));
 
+    // Animate Leon (Walk + Two-Handed RE4 Pistol Aiming Stance + Recoil + Reload + Knife + Kick)
     this.leon.root.position.set(this.playerX, this.playerY, this.playerZ);
     this.leon.root.rotation.y = this.yaw;
-    this.leon.leftLeg.rotation.x = Math.sin(this.walkCycle) * 0.48;
-    this.leon.rightLeg.rotation.x = -Math.sin(this.walkCycle) * 0.48;
+
+    const legSwing = isMoving ? Math.sin(this.walkCycle) * (aiming ? 0.25 : 0.5) : 0;
+    this.leon.leftLeg.rotation.x = legSwing;
+    this.leon.rightLeg.rotation.x = -legSwing;
 
     if (this.kickTimer > 0) {
+      this.leon.body.position.y = 0.06;
       this.leon.body.rotation.y = (0.38 - this.kickTimer) * 16;
       this.leon.rightLeg.rotation.x = -1.25;
+      this.leon.rightArm.rotation.set(0.6, 0, 0);
+      this.leon.leftArm.rotation.set(0.6, 0, 0);
     } else {
-      this.leon.body.rotation.y = 0;
+      // Classic RE4 slight tactical body turn & athletic dip when aiming
+      this.leon.body.position.y = -0.04 * this.aimBlend + (isMoving ? Math.abs(Math.sin(this.walkCycle)) * 0.04 : 0);
+      this.leon.body.rotation.y = -0.2 * this.aimBlend;
+
+      if (this.meleeTimer > 0) {
+        // Horizontal knife slash swing
+        const t = 1 - this.meleeTimer / 0.3;
+        this.leon.rightArm.rotation.set(0.15, -0.9 + Math.sin(t * Math.PI) * 1.9, 0);
+        this.leon.leftArm.rotation.set(0.95, 0, 0);
+      } else if (this.reloadTimer > 0) {
+        // Reload pose: both hands dip toward chest/magazine
+        const bob = Math.sin(this.stageElapsed * 14) * 0.08;
+        this.leon.rightArm.rotation.set(0.48 + bob, 0.35, 0);
+        this.leon.leftArm.rotation.set(0.52 - bob, -0.52, 0);
+      } else {
+        // Smooth blend between relaxed walk and two-handed RE4 tactical aim!
+        // Note: at rotation.x = 0, Leon's arms point STRAIGHT FORWARD (+Z).
+        // Positive rotation.x lowers the arms downward toward his sides.
+        const aimPitchX = -this.pitch - this.recoilKick * 0.32;
+        const relaxedRightX = 1.05 - legSwing * 0.35;
+        const relaxedLeftX = 1.15 + legSwing * 0.55;
+
+        this.leon.rightArm.rotation.x = THREE.MathUtils.lerp(relaxedRightX, aimPitchX, this.aimBlend);
+        this.leon.rightArm.rotation.y = THREE.MathUtils.lerp(0.05, 0.16, this.aimBlend);
+        this.leon.rightArm.rotation.z = 0;
+
+        // Left arm swings inward across torso to support the pistol/rifle with both hands!
+        this.leon.leftArm.rotation.x = THREE.MathUtils.lerp(relaxedLeftX, aimPitchX + 0.04, this.aimBlend);
+        this.leon.leftArm.rotation.y = THREE.MathUtils.lerp(0, -0.58, this.aimBlend);
+        this.leon.leftArm.rotation.z = 0;
+      }
     }
 
-    if (this.meleeTimer > 0) {
-      this.leon.rightArm.rotation.x = -Math.PI / 2 + Math.sin(this.meleeTimer * 22) * 1.1;
-    } else if (aiming) {
-      this.leon.rightArm.rotation.x = -Math.PI / 2 - this.pitch;
-    } else {
-      this.leon.rightArm.rotation.x = -0.25;
-    }
+    // Update world matrices BEFORE laser raycast so muzzleTip world position is 100% exact!
+    this.leon.root.updateMatrixWorld(true);
 
     this.updateCamera(dt, aiming, wId);
     this.updateLaserAndCombat(aiming, inp.firing, inp.fireJustPressed, inp.meleeJustPressed, wId, wCfg);
     this.updateSpawning(dt);
     this.updateEnemies(dt);
+    this.updateCorpses(dt);
     this.updatePickups(dt);
     this.updateParticles(dt);
 
-    // Rotate puzzle crystal
     for (const inter of this.interactables) {
       if (inter.kind === 'puzzle') {
         const c = inter.mesh.getObjectByName('puzzleCrystal');
@@ -985,7 +1020,7 @@ export class GameEngine {
     wId: WeaponId,
     wCfg: typeof WEAPONS['handgun']
   ): void {
-    const showLaser = aiming && this.reloadTimer <= 0 && this.kickTimer <= 0;
+    const showLaser = aiming && this.aimBlend > 0.35 && this.reloadTimer <= 0 && this.kickTimer <= 0;
     this.leon.laserLine.visible = showLaser;
     this.leon.laserDot.visible = showLaser;
 
@@ -1007,8 +1042,9 @@ export class GameEngine {
       const maxLen = wCfg.range;
       const dist = hits.length > 0 && hits[0].distance < maxLen ? hits[0].distance : maxLen;
 
-      const muzzleWorld = new THREE.Vector3(0, 0.04, 0.45);
-      this.leon.weaponMesh.localToWorld(muzzleWorld);
+      // Exact barrel tip world position!
+      const muzzleWorld = new THREE.Vector3();
+      this.leon.muzzleTip.getWorldPosition(muzzleWorld);
       const endWorld = this.raycaster.ray.origin
         .clone()
         .add(this.raycaster.ray.direction.clone().multiplyScalar(dist));
@@ -1037,6 +1073,7 @@ export class GameEngine {
 
     wState.mag -= 1;
     this.fireCooldown = wCfg.fireRate;
+    this.recoilKick = wId === 'shotgun' || wId === 'magnum' ? 1.0 : 0.55;
     this.sound.playGunshot(wId);
     this.leon.muzzleFlash.visible = true;
     this.muzzleFlashTimer = 0.055;
@@ -1145,7 +1182,7 @@ export class GameEngine {
     if (!this.save.weapons[id].owned || this.save.equippedWeapon === id) return;
     this.save.equippedWeapon = id;
     this.reloadTimer = 0;
-    updateWeaponVisual(this.leon.weaponMesh, id);
+    updateWeaponVisual(this.leon.weaponMesh, this.leon.muzzleTip, id);
   }
 
   public useHerb(): void {
@@ -1207,12 +1244,14 @@ export class GameEngine {
     heavyKnock: boolean
   ): void {
     enemy.hp -= dmg;
-    enemy.hitFlash = 0.12;
+    enemy.hitFlash = 0.16;
     this.sound.playHit(isHead);
 
     if (isHead || isLegs || heavyKnock) {
-      enemy.staggerTimer = Math.max(enemy.staggerTimer, enemy.type === 'garrador' ? 1.4 : 2.5);
+      enemy.staggerTimer = Math.max(enemy.staggerTimer, enemy.type === 'garrador' ? 1.4 : 2.6);
+      enemy.staggerType = isLegs ? 'legs' : 'head';
       enemy.windupTimer = 0;
+      enemy.swingTimer = 0;
     }
 
     if (enemy.hp <= 0) {
@@ -1224,7 +1263,6 @@ export class GameEngine {
     const idx = this.enemies.indexOf(enemy);
     if (idx === -1) return;
     this.enemies.splice(idx, 1);
-    this.worldGroup.remove(enemy.parts.root);
     this.spawnParticles(new THREE.Vector3(enemy.x, enemy.y + 1.1, enemy.z), 0x8a0c12, 12);
 
     this.kills += 1;
@@ -1240,19 +1278,84 @@ export class GameEngine {
       this.score += basePts * Math.min(10, this.combo);
     }
 
+    // Queue loot to pop out AFTER the corpse hits the ground!
+    const pendingLoot: CorpseEntity['pendingLoot'] = [];
     const roll = Math.random();
     if (enemy.type === 'chainsaw' || enemy.type === 'garrador') {
-      this.spawnPickup('treasure', 2500, enemy.x, enemy.z, enemy.y, '染血红宝石 (2500 PTAS)');
-      this.spawnPickup('herb', 1, enemy.x + 0.7, enemy.z, enemy.y, '绿草药');
+      pendingLoot.push({ type: 'treasure', amount: 2500, label: '染血红宝石 (2500 PTAS)', dx: 0, dz: 0 });
+      pendingLoot.push({ type: 'herb', amount: 1, label: '绿草药', dx: 0.7, dz: 0.2 });
     } else if (roll < 0.45) {
       const amt = 200 + Math.floor(Math.random() * 200);
-      this.spawnPickup('pesetas', amt, enemy.x, enemy.z, enemy.y, `${amt} PTAS`);
+      pendingLoot.push({ type: 'pesetas', amount: amt, label: `${amt} PTAS`, dx: 0, dz: 0 });
     } else if (roll < 0.75) {
       const w = this.save.equippedWeapon;
       const amt = Math.max(2, Math.round(WEAPONS[w].ammoDropAmount * 0.6));
-      this.spawnPickup(`ammo_${w}` as PickupType, amt, enemy.x, enemy.z, enemy.y, `弹药 x${amt}`);
+      pendingLoot.push({ type: `ammo_${w}` as PickupType, amount: amt, label: `弹药 x${amt}`, dx: 0, dz: 0 });
     } else if (roll < 0.88) {
-      this.spawnPickup('herb', 1, enemy.x, enemy.z, enemy.y, '绿草药');
+      pendingLoot.push({ type: 'herb', amount: 1, label: '绿草药', dx: 0, dz: 0 });
+    }
+
+    // Create persistent corpse + blood pool!
+    const bloodPool = createBloodPoolMesh();
+    bloodPool.position.set(enemy.x, enemy.y + 0.03, enemy.z);
+    this.worldGroup.add(bloodPool);
+
+    this.corpses.push({
+      parts: enemy.parts,
+      bloodPool,
+      x: enemy.x,
+      y: enemy.y,
+      z: enemy.z,
+      fallDir: wasHeadshot || Math.random() < 0.7 ? -1 : 1,
+      age: 0,
+      maxAge: 16,
+      lootSpawned: false,
+      pendingLoot
+    });
+  }
+
+  private updateCorpses(dt: number): void {
+    for (let i = this.corpses.length - 1; i >= 0; i--) {
+      const c = this.corpses[i];
+      c.age += dt;
+
+      // Collapse animation over first 0.55s
+      const fallT = Math.min(1, c.age / 0.55);
+      const eased = 1 - Math.pow(1 - fallT, 3); // cubic ease-out
+
+      c.parts.body.rotation.x = c.fallDir * (Math.PI / 2) * eased;
+      c.parts.body.rotation.z = 0.14 * eased;
+      c.parts.body.position.y = 0.18 * eased;
+      // Splay limbs naturally as corpse falls
+      c.parts.leftArm.rotation.set(-0.4 * eased, 0, 0.75 * eased);
+      c.parts.rightArm.rotation.set(-0.5 * eased, 0, -0.75 * eased);
+      c.parts.leftLeg.rotation.set(0.15 * eased, 0, 0.16 * eased);
+      c.parts.rightLeg.rotation.set(-0.1 * eased, 0, -0.18 * eased);
+
+      // Expand blood pool under fallen corpse
+      const poolScale = 0.2 + Math.min(1, c.age / 1.2) * 1.1;
+      c.bloodPool.scale.setScalar(poolScale);
+
+      // Pop loot from corpse once it hits the ground!
+      if (!c.lootSpawned && fallT >= 0.92) {
+        c.lootSpawned = true;
+        for (const item of c.pendingLoot) {
+          this.spawnPickup(item.type, item.amount, c.x + item.dx, c.z + item.dz, c.y, item.label);
+        }
+      }
+
+      // Classic RE4 corpse dissolve into ground after 14s
+      if (c.age > c.maxAge - 2.0) {
+        const sinkT = (c.age - (c.maxAge - 2.0)) / 2.0;
+        c.parts.root.position.y = c.y - sinkT * 0.55;
+        (c.bloodPool.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.78 * (1 - sinkT));
+      }
+
+      if (c.age >= c.maxAge) {
+        this.worldGroup.remove(c.parts.root);
+        this.worldGroup.remove(c.bloodPool);
+        this.corpses.splice(i, 1);
+      }
     }
   }
 
@@ -1327,9 +1430,13 @@ export class GameEngine {
       y,
       z,
       yaw: 0,
+      walkPhase: Math.random() * Math.PI * 2,
       staggerTimer: 0,
+      staggerType: 'head',
       attackCooldown: 0.7,
       windupTimer: 0,
+      windupDuration: type === 'chainsaw' ? 0.55 : 0.45,
+      swingTimer: 0,
       knockbackVx: 0,
       knockbackVz: 0,
       hitFlash: 0,
@@ -1341,6 +1448,7 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (e.hitFlash > 0) e.hitFlash -= dt;
       if (e.attackCooldown > 0) e.attackCooldown -= dt;
+      if (e.swingTimer > 0) e.swingTimer -= dt;
 
       if (Math.hypot(e.knockbackVx, e.knockbackVz) > 0.1) {
         const nx = e.x + e.knockbackVx * dt;
@@ -1355,13 +1463,34 @@ export class GameEngine {
 
       e.y = THREE.MathUtils.lerp(e.y, this.getGroundHeight(e.x, e.z), Math.min(1, dt * 12));
 
+      // Hit flinch recoil
+      const flinchX = e.hitFlash > 0 ? -0.25 * (e.hitFlash / 0.16) : 0;
+
+      // 1. Staggered Animation (Headshot clutching face vs Legshot kneeling!)
       if (e.staggerTimer > 0) {
         e.staggerTimer -= dt;
-        e.parts.body.rotation.x = 0.48;
+        const sway = Math.sin(this.stageElapsed * 8 + e.id) * 0.12;
+        if (e.staggerType === 'legs') {
+          e.parts.body.position.y = THREE.MathUtils.lerp(e.parts.body.position.y, -0.34, dt * 12);
+          e.parts.body.rotation.set(0.36, 0, sway);
+          e.parts.leftLeg.rotation.x = -0.9;
+          e.parts.rightLeg.rotation.x = 0.65;
+          e.parts.leftArm.rotation.set(-0.6, 0, 0.2);
+          e.parts.rightArm.rotation.set(-0.6, 0, -0.2);
+        } else {
+          // Headshot stagger: clutching face & stumbling back
+          e.parts.body.position.y = THREE.MathUtils.lerp(e.parts.body.position.y, 0, dt * 10);
+          e.parts.body.rotation.set(-0.2 + flinchX, 0, sway * 1.4);
+          e.parts.leftArm.rotation.set(-2.2, 0.4, 0.3);
+          e.parts.rightArm.rotation.set(-2.2, -0.4, -0.3);
+          e.parts.leftLeg.rotation.x = 0.15;
+          e.parts.rightLeg.rotation.x = -0.15;
+        }
         e.parts.root.position.set(e.x, e.y, e.z);
         continue;
       }
-      e.parts.body.rotation.x = 0;
+
+      e.parts.body.position.y = THREE.MathUtils.lerp(e.parts.body.position.y, 0, dt * 10);
 
       const dx = this.playerX - e.x;
       const dz = this.playerZ - e.z;
@@ -1369,29 +1498,54 @@ export class GameEngine {
       e.yaw = Math.atan2(dx, dz);
       e.parts.root.rotation.y = e.yaw;
 
+      // 2. Attack Windup & Slash Swing Animation
       if (e.windupTimer > 0) {
         e.windupTimer -= dt;
-        e.parts.rightArm.rotation.x = -2.1;
+        const prog = 1 - e.windupTimer / e.windupDuration;
+        e.parts.body.rotation.set(-0.15 * prog + flinchX, -0.45 * prog, 0);
+        e.parts.rightArm.rotation.set(-1.1 - 1.35 * prog, 0, -0.2);
+        e.parts.leftArm.rotation.set(-0.9, 0, 0.2);
         if (e.windupTimer <= 0) {
+          e.swingTimer = 0.3;
           if (dist < e.attackRange + 0.55 && Math.abs(e.y - this.playerY) < 1.3 && this.invulnTimer <= 0) {
             this.damagePlayer(e.damage);
           }
           e.attackCooldown = 1.25;
-          e.parts.rightArm.rotation.x = -0.95;
         }
+      } else if (e.swingTimer > 0) {
+        const swingProg = 1 - e.swingTimer / 0.3;
+        e.parts.body.rotation.set(0.28 + flinchX, 0.45 * swingProg, 0);
+        e.parts.rightArm.rotation.set(-2.4 + 2.2 * swingProg, 0, -0.1);
+        e.parts.leftArm.rotation.set(-0.6, 0, 0.15);
       } else if (dist <= e.attackRange && Math.abs(e.y - this.playerY) < 1.3 && e.attackCooldown <= 0) {
-        e.windupTimer = e.type === 'chainsaw' ? 0.55 : 0.45;
+        e.windupTimer = e.windupDuration;
         if (e.type === 'chainsaw') this.sound.playChainsaw();
-        else if (Math.random() < 0.4) this.sound.playEnemyGroan();
+        else if (Math.random() < 0.45) this.sound.playEnemyGroan();
       } else if (dist > e.attackRange * 0.85) {
+        // 3. Organic Hunched Ganado Shuffle Walk Animation
         const step = e.speed * dt;
         const nx = e.x + (dx / dist) * step;
         const nz = e.z + (dz / dist) * step;
         if (!this.isBlocked(nx, e.z, 0.42, e.y)) e.x = nx;
         if (!this.isBlocked(e.x, nz, 0.42, e.y)) e.z = nz;
-        const t = this.stageElapsed * 6 + e.id;
-        e.parts.leftLeg.rotation.x = Math.sin(t) * 0.45;
-        e.parts.rightLeg.rotation.x = -Math.sin(t) * 0.45;
+
+        e.walkPhase += dt * (e.speed * 2.7);
+        const s = Math.sin(e.walkPhase);
+        e.parts.body.rotation.set(0.16 + flinchX, 0, s * 0.08);
+        e.parts.body.position.y = Math.abs(s) * 0.05;
+        e.parts.leftLeg.rotation.set(s * 0.58, 0, 0);
+        e.parts.rightLeg.rotation.set(-s * 0.58, 0, 0);
+        // Reaching left arm + raised weapon right arm
+        e.parts.leftArm.rotation.set(-1.05 - s * 0.25, 0, 0.12);
+        e.parts.rightArm.rotation.set(-1.15 + s * 0.22, 0, -0.15);
+      } else {
+        // Idle menacing sway
+        const idle = Math.sin(this.stageElapsed * 3 + e.id) * 0.06;
+        e.parts.body.rotation.set(0.12 + flinchX, 0, idle);
+        e.parts.leftArm.rotation.set(-0.95, 0, 0.1);
+        e.parts.rightArm.rotation.set(-1.1, 0, -0.1);
+        e.parts.leftLeg.rotation.x = 0;
+        e.parts.rightLeg.rotation.x = 0;
       }
 
       e.parts.root.position.set(e.x, e.y, e.z);

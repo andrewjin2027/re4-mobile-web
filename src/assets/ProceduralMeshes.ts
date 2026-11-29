@@ -15,13 +15,12 @@ function createRetroTexture(
 
   if (pattern === 'dirt') {
     for (let i = 0; i < 600; i++) {
-      ctx.fillStyle = i % 3 === 0 ? accentColor : i % 3 === 1 ? 'rgba(0,0,0,0.22)' : 'rgba(90,75,55,0.25)';
+      ctx.fillStyle = i % 3 === 0 ? accentColor : i % 3 === 1 ? 'rgba(0,0,0,0.16)' : 'rgba(130,112,86,0.28)';
       const x = Math.floor(Math.random() * 128);
       const y = Math.floor(Math.random() * 128);
       ctx.fillRect(x, y, 2 + (i % 4), 2 + (i % 3));
     }
-    // Subtle mud cracks
-    ctx.strokeStyle = 'rgba(20,16,12,0.28)';
+    ctx.strokeStyle = 'rgba(30,24,18,0.22)';
     ctx.lineWidth = 1;
     for (let i = 0; i < 12; i++) {
       ctx.beginPath();
@@ -32,7 +31,6 @@ function createRetroTexture(
       ctx.stroke();
     }
   } else if (pattern === 'stone') {
-    // Cobblestone bricks
     for (let row = 0; row < 8; row++) {
       const y = row * 16;
       const offset = (row % 2) * 16;
@@ -40,7 +38,7 @@ function createRetroTexture(
         const x = col * 32 + offset;
         ctx.fillStyle = (row + col) % 2 === 0 ? baseColor : accentColor;
         ctx.fillRect(x + 1, y + 1, 30, 14);
-        ctx.strokeStyle = 'rgba(10,10,14,0.65)';
+        ctx.strokeStyle = 'rgba(16,16,22,0.55)';
         ctx.lineWidth = 2;
         ctx.strokeRect(x, y, 32, 16);
       }
@@ -50,10 +48,9 @@ function createRetroTexture(
     for (let y = 0; y < 128; y += step) {
       ctx.fillStyle = y % (step * 2) === 0 ? baseColor : accentColor;
       ctx.fillRect(0, y, 128, step - 1);
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillStyle = 'rgba(0,0,0,0.38)';
       ctx.fillRect(0, y + step - 1, 128, 2);
-      // Wood grain lines
-      ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      ctx.fillStyle = 'rgba(0,0,0,0.14)';
       for (let g = 0; g < 6; g++) {
         ctx.fillRect(Math.random() * 110, y + 2 + Math.random() * (step - 4), 18, 1);
       }
@@ -62,18 +59,16 @@ function createRetroTexture(
     for (let y = 0; y < 128; y += 14) {
       ctx.fillStyle = y % 28 === 0 ? baseColor : accentColor;
       ctx.fillRect(0, y, 128, 12);
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.fillRect(0, y + 12, 128, 2);
     }
   } else if (pattern === 'crate') {
     ctx.fillStyle = baseColor;
     ctx.fillRect(0, 0, 128, 128);
-    // Planks
     for (let y = 0; y < 128; y += 16) {
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.fillRect(0, y, 128, 2);
     }
-    // Frame + diagonal brace
     ctx.strokeStyle = accentColor;
     ctx.lineWidth = 12;
     ctx.strokeRect(6, 6, 116, 116);
@@ -83,8 +78,7 @@ function createRetroTexture(
     ctx.moveTo(118, 10);
     ctx.lineTo(10, 118);
     ctx.stroke();
-    // Yellow RE4 stencil mark
-    ctx.fillStyle = 'rgba(220, 185, 60, 0.72)';
+    ctx.fillStyle = 'rgba(235, 200, 68, 0.85)';
     ctx.fillRect(50, 56, 28, 14);
   } else if (pattern === 'barrel') {
     ctx.fillStyle = baseColor;
@@ -92,8 +86,7 @@ function createRetroTexture(
     ctx.fillStyle = accentColor;
     ctx.fillRect(0, 26, 128, 10);
     ctx.fillRect(0, 92, 128, 10);
-    // Hazard warning diamond
-    ctx.fillStyle = '#f5c518';
+    ctx.fillStyle = '#ffd026';
     ctx.beginPath();
     ctx.moveTo(64, 42);
     ctx.lineTo(86, 64);
@@ -115,22 +108,24 @@ function createRetroTexture(
 }
 
 export const TEXTURES = {
-  dirt: createRetroTexture('#3e3428', '#524535', 'dirt'),
-  stone: createRetroTexture('#3e3e46', '#2c2c34', 'stone'),
-  wood: createRetroTexture('#543b24', '#3d2817', 'wood'),
-  planks: createRetroTexture('#5e432a', '#48321e', 'planks'),
-  roof: createRetroTexture('#3b2319', '#2b1810', 'roof'),
-  crate: createRetroTexture('#7a5832', '#442d16', 'crate'),
-  barrel: createRetroTexture('#a81a1a', '#3d0e0e', 'barrel')
+  dirt: createRetroTexture('#5d503f', '#73634e', 'dirt'),
+  stone: createRetroTexture('#5a5a66', '#454552', 'stone'),
+  wood: createRetroTexture('#6e4f32', '#563c24', 'wood'),
+  planks: createRetroTexture('#7a5939', '#61452b', 'planks'),
+  roof: createRetroTexture('#4f3124', '#3b2319', 'roof'),
+  crate: createRetroTexture('#966e40', '#593b1d', 'crate'),
+  barrel: createRetroTexture('#c42222', '#4d1414', 'barrel')
 };
 
 export interface PlayerMeshParts {
   root: THREE.Group;
   body: THREE.Group;
+  leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   weaponMesh: THREE.Group;
+  muzzleTip: THREE.Object3D;
   muzzleFlash: THREE.Mesh;
   laserLine: THREE.Line;
   laserDot: THREE.Mesh;
@@ -141,39 +136,35 @@ export function createLeonMesh(): PlayerMeshParts {
   const body = new THREE.Group();
   root.add(body);
 
-  const jacketMat = new THREE.MeshStandardMaterial({ color: 0x623e24, roughness: 0.82 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.9 });
-  const collarMat = new THREE.MeshStandardMaterial({ color: 0xdfcba6, roughness: 0.95 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x252a33, roughness: 0.88 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe3b692, roughness: 0.75 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x855e3a, roughness: 0.7 });
-  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x1a1715, roughness: 0.65 });
+  const jacketMat = new THREE.MeshStandardMaterial({ color: 0x734b2c, roughness: 0.8 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: 0x2a2e38, roughness: 0.88 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0xe8d5b0, roughness: 0.92 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2f3542, roughness: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xebbfa0, roughness: 0.72 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x916842, roughness: 0.68 });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x221e1b, roughness: 0.62 });
 
-  // Sculpted upper torso (tapered chest)
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.23, 0.56, 7), jacketMat);
+  // Sculpted upper torso
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.23, 0.56, 7), jacketMat);
   chest.position.y = 1.24;
   chest.scale.set(1.05, 1, 0.65);
   chest.castShadow = true;
   body.add(chest);
 
-  // Inner dark shirt V-panel
   const innerShirt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.06), shirtMat);
   innerShirt.position.set(0, 1.25, 0.16);
   body.add(innerShirt);
 
-  // Tactical belt + buckle
   const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 8), leatherMat);
   belt.position.y = 0.93;
   belt.scale.set(1.02, 1, 0.68);
   body.add(belt);
 
-  // Fur bomber collar
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.065, 6, 10), collarMat);
   collar.rotation.x = Math.PI / 2;
   collar.position.y = 1.53;
   body.add(collar);
 
-  // Neck + Sculpted Head
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.12, 6), skinMat);
   neck.position.y = 1.56;
   body.add(neck);
@@ -183,7 +174,6 @@ export function createLeonMesh(): PlayerMeshParts {
   head.castShadow = true;
   body.add(head);
 
-  // Leon's iconic parted hair
   const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.33), hairMat);
   hairTop.position.set(0, 1.89, -0.02);
   const hairSideL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.26), hairMat);
@@ -192,50 +182,56 @@ export function createLeonMesh(): PlayerMeshParts {
   hairSideR.position.set(0.14, 1.8, 0.01);
   body.add(hairTop, hairSideL, hairSideR);
 
-  // Shoulder pads
-  const lShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), jacketMat);
-  lShoulder.position.set(-0.33, 1.44, 0);
-  const rShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), jacketMat);
-  rShoulder.position.set(0.33, 1.44, 0);
-  body.add(lShoulder, rShoulder);
-
-  // Left arm
-  const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.56, 6), jacketMat);
-  leftArm.position.set(-0.36, 1.18, 0.08);
-  leftArm.rotation.x = -0.38;
+  // Left arm shoulder pivot — at rotation (0,0,0) points STRAIGHT FORWARD (+Z)
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.33, 1.43, 0.02);
+  const lShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), jacketMat);
+  const lUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.068, 0.54, 6), jacketMat);
+  lUpper.rotation.x = Math.PI / 2;
+  lUpper.position.set(0, 0, 0.27);
+  const lHand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.1), skinMat);
+  lHand.position.set(0, 0, 0.54);
+  leftArm.add(lShoulder, lUpper, lHand);
   body.add(leftArm);
 
-  // Right arm (aiming pivot)
+  // Right arm shoulder pivot — at rotation (0,0,0) points STRAIGHT FORWARD (+Z)
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.34, 1.42, 0.04);
-  const armMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.068, 0.54, 6), jacketMat);
-  armMesh.position.set(0, -0.18, 0.16);
-  armMesh.rotation.x = Math.PI / 2;
-  rightArm.add(armMesh);
+  rightArm.position.set(0.33, 1.43, 0.02);
+  const rShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), jacketMat);
+  const rUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.068, 0.54, 6), jacketMat);
+  rUpper.rotation.x = Math.PI / 2;
+  rUpper.position.set(0, 0, 0.27);
+  const rHand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.1), skinMat);
+  rHand.position.set(0, 0, 0.54);
+  rightArm.add(rShoulder, rUpper, rHand);
   body.add(rightArm);
 
-  // Weapon container
+  // Weapon mounted cleanly in Leon's right hand (+Z is barrel direction!)
   const weaponMesh = new THREE.Group();
-  weaponMesh.position.set(0, -0.16, 0.44);
+  weaponMesh.position.set(0, 0.02, 0.58);
   rightArm.add(weaponMesh);
 
-  // Muzzle flash
+  // Exact muzzle tip anchor for laser sight & muzzle flash
+  const muzzleTip = new THREE.Object3D();
+  muzzleTip.position.set(0, 0.035, 0.3);
+  weaponMesh.add(muzzleTip);
+
   const muzzleFlash = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.16, 0),
     new THREE.MeshBasicMaterial({ color: 0xffd24c })
   );
-  muzzleFlash.position.set(0, 0.04, 0.5);
   muzzleFlash.visible = false;
-  weaponMesh.add(muzzleFlash);
+  muzzleTip.add(muzzleFlash);
 
-  // Laser sight
+  // Laser sight line & dot (in world-aligned root space)
   const laserGeo = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0, 0, 20)
   ]);
-  const laserMat = new THREE.LineBasicMaterial({ color: 0xff1e1e, transparent: true, opacity: 0.82 });
+  const laserMat = new THREE.LineBasicMaterial({ color: 0xff1e1e, transparent: true, opacity: 0.88 });
   const laserLine = new THREE.Line(laserGeo, laserMat);
   laserLine.visible = false;
+  laserLine.frustumCulled = false;
   root.add(laserLine);
 
   const laserDot = new THREE.Mesh(
@@ -245,7 +241,7 @@ export function createLeonMesh(): PlayerMeshParts {
   laserDot.visible = false;
   root.add(laserDot);
 
-  // Articulated Legs with holster & combat boots
+  // Articulated Legs
   const makeLeg = (side: number): THREE.Group => {
     const leg = new THREE.Group();
     leg.position.set(side * 0.14, 0.88, 0);
@@ -269,53 +265,60 @@ export function createLeonMesh(): PlayerMeshParts {
   const rightLeg = makeLeg(1);
   body.add(leftLeg, rightLeg);
 
-  updateWeaponVisual(weaponMesh, 'handgun');
+  updateWeaponVisual(weaponMesh, muzzleTip, 'handgun');
 
   return {
     root,
     body,
+    leftArm,
     rightArm,
     leftLeg,
     rightLeg,
     weaponMesh,
+    muzzleTip,
     muzzleFlash,
     laserLine,
     laserDot
   };
 }
 
-export function updateWeaponVisual(container: THREE.Group, weaponId: WeaponId): void {
-  const savedFlash = container.children.find(
-    (c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.OctahedronGeometry
-  );
-  container.clear();
-  if (savedFlash) container.add(savedFlash);
+export function updateWeaponVisual(
+  container: THREE.Group,
+  muzzleTip: THREE.Object3D,
+  weaponId: WeaponId
+): void {
+  // Preserve muzzleTip while replacing gun geometry
+  const toRemove = container.children.filter((c) => c !== muzzleTip);
+  for (const c of toRemove) container.remove(c);
 
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x2d3038, metalness: 0.6, roughness: 0.35 });
-  const silverMat = new THREE.MeshStandardMaterial({ color: 0xc8cfd8, metalness: 0.75, roughness: 0.25 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c361a, roughness: 0.8 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x343842, metalness: 0.6, roughness: 0.35 });
+  const silverMat = new THREE.MeshStandardMaterial({ color: 0xd0d7e0, metalness: 0.75, roughness: 0.25 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x6e4220, roughness: 0.8 });
 
   if (weaponId === 'handgun') {
-    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.28), silverMat);
-    slide.position.set(0, 0.03, 0.1);
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.08, 0.28), silverMat);
+    slide.position.set(0, 0.03, 0.12);
     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.08), metalMat);
-    grip.position.set(0, -0.05, 0.0);
+    grip.position.set(0, -0.05, 0.02);
     container.add(slide, grip);
+    muzzleTip.position.set(0, 0.035, 0.27);
   } else if (weaponId === 'shotgun') {
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6), metalMat);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.05, 0.24);
+    barrel.position.set(0, 0.045, 0.24);
     const pump = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, 0.24), woodMat);
     pump.position.set(0, 0.01, 0.26);
     const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.3), woodMat);
     stock.position.set(0, 0.0, -0.15);
     container.add(barrel, pump, stock);
+    muzzleTip.position.set(0, 0.045, 0.62);
   } else if (weaponId === 'tmp') {
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.36), metalMat);
-    body.position.set(0, 0.02, 0.12);
+    body.position.set(0, 0.02, 0.14);
     const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.22, 0.055), metalMat);
-    mag.position.set(0, -0.11, 0.16);
+    mag.position.set(0, -0.11, 0.18);
     container.add(body, mag);
+    muzzleTip.position.set(0, 0.03, 0.34);
   } else if (weaponId === 'rifle') {
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.88, 6), metalMat);
     barrel.rotation.x = Math.PI / 2;
@@ -326,6 +329,7 @@ export function updateWeaponVisual(container: THREE.Group, weaponId: WeaponId): 
     scope.rotation.x = Math.PI / 2;
     scope.position.set(0, 0.11, 0.16);
     container.add(barrel, body, scope);
+    muzzleTip.position.set(0, 0.04, 0.76);
   } else if (weaponId === 'magnum') {
     const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.095, 0.4), silverMat);
     barrel.position.set(0, 0.04, 0.18);
@@ -335,6 +339,7 @@ export function updateWeaponVisual(container: THREE.Group, weaponId: WeaponId): 
     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.08), woodMat);
     grip.position.set(0, -0.05, -0.02);
     container.add(barrel, cyl, grip);
+    muzzleTip.position.set(0, 0.04, 0.4);
   }
 }
 
@@ -342,10 +347,10 @@ export interface EnemyMeshParts {
   root: THREE.Group;
   body: THREE.Group;
   head: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
   hitboxes: THREE.Object3D[];
 }
 
@@ -358,51 +363,55 @@ export function createEnemyMesh(type: EnemyType, enemyId: number): EnemyMeshPart
   root.scale.setScalar(scale);
 
   const shirtColor =
-    type === 'ganado' ? 0x5c4f3e :
-    type === 'zealot' ? 0x1c1424 :
-    type === 'chainsaw' ? 0x3b281e :
-    0x3a3a44;
+    type === 'ganado' ? 0x70604c :
+    type === 'zealot' ? 0x2b1f38 :
+    type === 'chainsaw' ? 0x4f3528 :
+    0x4d4d5a;
 
-  const pantsColor = type === 'zealot' ? 0x160f1c : 0x26211c;
-  const skinColor = type === 'chainsaw' ? 0x997c56 : 0xa18f7e;
+  const pantsColor = type === 'zealot' ? 0x21172b : 0x352e27;
+  const skinColor = type === 'chainsaw' ? 0xb5956c : 0xbca693;
 
-  const torsoMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.9 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.92 });
-  const headMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.85 });
+  const torsoMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.88 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.9 });
+  const headMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.82 });
 
-  // Tapered hunched torso
+  const hitboxes: THREE.Object3D[] = [];
+
+  // Torso
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.23, 0.72, 7), torsoMat);
   torso.position.y = 1.18;
   torso.scale.set(1.05, 1, 0.7);
   torso.castShadow = true;
   torso.userData = { enemyId, hitbox: 'body' };
   body.add(torso);
+  hitboxes.push(torso);
 
-  // Bloodied apron / cultist sash
   if (type === 'chainsaw') {
     const apron = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.72, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x4f1717, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ color: 0x6b1e1e, roughness: 0.92 })
     );
     apron.position.set(0, 1.04, 0.19);
     body.add(apron);
   } else if (type === 'zealot') {
     const sash = new THREE.Mesh(
       new THREE.BoxGeometry(0.16, 0.75, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x7d141c, roughness: 0.8 })
+      new THREE.MeshStandardMaterial({ color: 0x9c1a24, roughness: 0.78 })
     );
     sash.position.set(0, 1.12, 0.19);
     body.add(sash);
   }
 
+  // Head
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.35, 0.32), headMat);
   head.position.set(0, 1.72, 0.04);
   head.castShadow = true;
   head.userData = { enemyId, hitbox: 'head' };
   body.add(head);
+  hitboxes.push(head);
 
   if (type !== 'chainsaw') {
-    const eyeMat = new THREE.MeshBasicMaterial({ color: type === 'garrador' ? 0xffaa00 : 0xff2626 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: type === 'garrador' ? 0xffbb00 : 0xff2b2b });
     const lEye = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.035, 0.05), eyeMat);
     lEye.position.set(-0.075, 0.02, 0.155);
     const rEye = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.035, 0.05), eyeMat);
@@ -413,14 +422,14 @@ export function createEnemyMesh(type: EnemyType, enemyId: number): EnemyMeshPart
   if (type === 'zealot') {
     const hood = new THREE.Mesh(
       new THREE.ConeGeometry(0.28, 0.52, 6),
-      new THREE.MeshStandardMaterial({ color: 0x24132b, roughness: 0.9 })
+      new THREE.MeshStandardMaterial({ color: 0x331b3d, roughness: 0.88 })
     );
     hood.position.set(0, 0.16, -0.02);
     head.add(hood);
   } else if (type === 'chainsaw') {
     const rope = new THREE.Mesh(
       new THREE.TorusGeometry(0.17, 0.035, 6, 8),
-      new THREE.MeshStandardMaterial({ color: 0x3b2212 })
+      new THREE.MeshStandardMaterial({ color: 0x4a2c18 })
     );
     rope.rotation.x = Math.PI / 2;
     rope.position.y = -0.15;
@@ -430,75 +439,94 @@ export function createEnemyMesh(type: EnemyType, enemyId: number): EnemyMeshPart
   } else if (type === 'garrador') {
     const helm = new THREE.Mesh(
       new THREE.CylinderGeometry(0.21, 0.22, 0.4, 7),
-      new THREE.MeshStandardMaterial({ color: 0x626973, metalness: 0.7, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: 0x78808c, metalness: 0.7, roughness: 0.35 })
     );
     head.add(helm);
-    // Glowing weakspot Plagas on back
     const plaga = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.22, 0),
+      new THREE.DodecahedronGeometry(0.24, 0),
       new THREE.MeshBasicMaterial({ color: 0xff2b4a })
     );
-    plaga.position.set(0, 1.28, -0.25);
+    plaga.position.set(0, 1.28, -0.26);
     plaga.userData = { enemyId, hitbox: 'head' };
     body.add(plaga);
+    hitboxes.push(plaga);
   }
 
-  const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.56, 6), torsoMat);
-  leftArm.position.set(-0.36, 1.22, 0.14);
-  leftArm.rotation.x = -0.95;
-  leftArm.userData = { enemyId, hitbox: 'body' };
+  // Properly shoulder-pivoted arms (hanging down along -Y at rotation 0)
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.35, 1.44, 0.02);
+  const lArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.56, 6), torsoMat);
+  lArmMesh.position.y = -0.28;
+  lArmMesh.userData = { enemyId, hitbox: 'body' };
+  leftArm.add(lArmMesh);
   body.add(leftArm);
+  hitboxes.push(lArmMesh);
 
-  const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.56, 6), torsoMat);
-  rightArm.position.set(0.36, 1.22, 0.14);
-  rightArm.rotation.x = -0.95;
-  rightArm.userData = { enemyId, hitbox: 'body' };
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.35, 1.44, 0.02);
+  const rArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.56, 6), torsoMat);
+  rArmMesh.position.y = -0.28;
+  rArmMesh.userData = { enemyId, hitbox: 'body' };
+  rightArm.add(rArmMesh);
   body.add(rightArm);
+  hitboxes.push(rArmMesh);
 
+  // Weapon attached to enemy's hand (y = -0.54, pointing +Z)
   if (type === 'chainsaw') {
     const sawBody = new THREE.Mesh(
       new THREE.BoxGeometry(0.22, 0.22, 0.38),
-      new THREE.MeshStandardMaterial({ color: 0xd43a1c, roughness: 0.5 })
+      new THREE.MeshStandardMaterial({ color: 0xe64522, roughness: 0.45 })
     );
-    sawBody.position.set(0, -0.28, 0.2);
+    sawBody.position.set(0, -0.52, 0.22);
     const blade = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05, 0.13, 0.75),
-      new THREE.MeshStandardMaterial({ color: 0xc2cbd4, metalness: 0.75, roughness: 0.3 })
+      new THREE.BoxGeometry(0.05, 0.13, 0.78),
+      new THREE.MeshStandardMaterial({ color: 0xd0d8e0, metalness: 0.75, roughness: 0.3 })
     );
-    blade.position.set(0, -0.28, 0.72);
+    blade.position.set(0, -0.52, 0.74);
     rightArm.add(sawBody, blade);
   } else if (type === 'garrador') {
-    const clawMat = new THREE.MeshStandardMaterial({ color: 0xd8e0e8, metalness: 0.85, roughness: 0.2 });
+    const clawMat = new THREE.MeshStandardMaterial({ color: 0xe2eaf2, metalness: 0.85, roughness: 0.2 });
     for (const offset of [-0.055, 0, 0.055]) {
-      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.035, 0.75), clawMat);
-      c1.position.set(offset, -0.28, 0.4);
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.035, 0.78), clawMat);
+      c1.position.set(offset, -0.54, 0.38);
       rightArm.add(c1);
       leftArm.add(c1.clone());
     }
   } else {
     const handle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.025, 0.025, 0.65, 5),
-      new THREE.MeshStandardMaterial({ color: 0x4d3119 })
+      new THREE.CylinderGeometry(0.025, 0.025, 0.68, 5),
+      new THREE.MeshStandardMaterial({ color: 0x5c3a1e })
     );
     handle.rotation.x = Math.PI / 2;
-    handle.position.set(0, -0.26, 0.25);
+    handle.position.set(0, -0.52, 0.26);
     const axeHead = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.18, 0.16),
-      new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.6 })
+      new THREE.BoxGeometry(0.04, 0.2, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0xa0a8b0, metalness: 0.6 })
     );
-    axeHead.position.set(0, -0.26, 0.52);
+    axeHead.position.set(0, -0.52, 0.56);
     rightArm.add(handle, axeHead);
   }
 
-  const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.8, 6), pantsMat);
-  leftLeg.position.set(-0.14, 0.42, 0);
-  leftLeg.userData = { enemyId, hitbox: 'legs' };
+  // Properly hip-pivoted legs (hanging down along -Y at rotation 0)
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-0.14, 0.84, 0);
+  const lLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.82, 6), pantsMat);
+  lLegMesh.position.y = -0.41;
+  lLegMesh.castShadow = true;
+  lLegMesh.userData = { enemyId, hitbox: 'legs' };
+  leftLeg.add(lLegMesh);
   body.add(leftLeg);
+  hitboxes.push(lLegMesh);
 
-  const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.8, 6), pantsMat);
-  rightLeg.position.set(0.14, 0.42, 0);
-  rightLeg.userData = { enemyId, hitbox: 'legs' };
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(0.14, 0.84, 0);
+  const rLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.82, 6), pantsMat);
+  rLegMesh.position.y = -0.41;
+  rLegMesh.castShadow = true;
+  rLegMesh.userData = { enemyId, hitbox: 'legs' };
+  rightLeg.add(rLegMesh);
   body.add(rightLeg);
+  hitboxes.push(rLegMesh);
 
   return {
     root,
@@ -508,13 +536,23 @@ export function createEnemyMesh(type: EnemyType, enemyId: number): EnemyMeshPart
     rightArm,
     leftLeg,
     rightLeg,
-    hitboxes: [head, torso, leftArm, rightArm, leftLeg, rightLeg]
+    hitboxes
   };
+}
+
+export function createBloodPoolMesh(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.CircleGeometry(0.72, 12),
+    new THREE.MeshBasicMaterial({ color: 0x5c070b, transparent: true, opacity: 0.78, depthWrite: false })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.scale.setScalar(0.15);
+  return mesh;
 }
 
 export function createCrateMesh(): THREE.Mesh {
   const geo = new THREE.BoxGeometry(1.12, 1.12, 1.12);
-  const mat = new THREE.MeshStandardMaterial({ map: TEXTURES.crate, roughness: 0.9 });
+  const mat = new THREE.MeshStandardMaterial({ map: TEXTURES.crate, roughness: 0.88 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -523,16 +561,13 @@ export function createCrateMesh(): THREE.Mesh {
 
 export function createBarrelMesh(): THREE.Mesh {
   const geo = new THREE.CylinderGeometry(0.46, 0.46, 1.32, 12);
-  const mat = new THREE.MeshStandardMaterial({ map: TEXTURES.barrel, roughness: 0.55, metalness: 0.35 });
+  const mat = new THREE.MeshStandardMaterial({ map: TEXTURES.barrel, roughness: 0.5, metalness: 0.35 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
 }
 
-/**
- * Classic RE4 glowing loot drops with vertical light pillar & recognizable 3D silhouette
- */
 export function createPickupMesh(type: PickupType): THREE.Group {
   const g = new THREE.Group();
   let color = 0xffd700;
@@ -542,13 +577,12 @@ export function createPickupMesh(type: PickupType): THREE.Group {
   else if (type === 'treasure') color = 0xff3b7d;
   else if (type === 'key_item') color = 0x3bf0ff;
 
-  // Vertical glowing RE4 loot beacon beam
   const beam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.05, 0.24, 2.2, 8, 1, true),
     new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.28,
       side: THREE.DoubleSide,
       depthWrite: false
     })
@@ -556,22 +590,20 @@ export function createPickupMesh(type: PickupType): THREE.Group {
   beam.position.y = 1.1;
   g.add(beam);
 
-  // Ground glow ring
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.28, 0.42, 14),
-    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.68 })
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.04;
   g.add(ring);
 
-  // Recognizable 3D model
   const itemGroup = new THREE.Group();
   itemGroup.position.y = 0.42;
   if (type === 'herb') {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.16, 6), new THREE.MeshStandardMaterial({ color: 0x6b4428 }));
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.16, 6), new THREE.MeshStandardMaterial({ color: 0x7d502f }));
     itemGroup.add(pot);
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2ce04b, emissive: 0x0a3812 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x36f056, emissive: 0x104d1b });
     for (let i = 0; i < 4; i++) {
       const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 4), leafMat);
       leaf.position.set(Math.cos((i * Math.PI) / 2) * 0.08, 0.16, Math.sin((i * Math.PI) / 2) * 0.08);
@@ -579,7 +611,7 @@ export function createPickupMesh(type: PickupType): THREE.Group {
       itemGroup.add(leaf);
     }
   } else if (type === 'pesetas') {
-    const coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.85, roughness: 0.25, emissive: 0x3b2c00 });
+    const coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.85, roughness: 0.25, emissive: 0x4a3800 });
     for (let i = 0; i < 3; i++) {
       const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 10), coinMat);
       coin.position.set(i * 0.04 - 0.04, i * 0.06, 0);
@@ -588,14 +620,13 @@ export function createPickupMesh(type: PickupType): THREE.Group {
   } else if (type === 'treasure' || type === 'key_item') {
     const gem = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.22, 0),
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45, metalness: 0.4, roughness: 0.15 })
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5, metalness: 0.4, roughness: 0.15 })
     );
     itemGroup.add(gem);
   } else {
-    // Ammo box
     const box = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.24, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x26354a, roughness: 0.6 })
+      new THREE.MeshStandardMaterial({ color: 0x334763, roughness: 0.55 })
     );
     const stripe = new THREE.Mesh(
       new THREE.BoxGeometry(0.4, 0.07, 0.25),
@@ -607,30 +638,24 @@ export function createPickupMesh(type: PickupType): THREE.Group {
   return g;
 }
 
-/**
- * Enterable RE4 Village Cabin with open doorway, interior wood floor, walls, roof & lantern
- */
 export function createEnterableCabinMesh(width = 7.2, depth = 6.4, height = 3.6): THREE.Group {
   const cabin = new THREE.Group();
-  const wallMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.92 });
-  const floorMat = new THREE.MeshStandardMaterial({ map: TEXTURES.planks, roughness: 0.88 });
-  const roofMat = new THREE.MeshStandardMaterial({ map: TEXTURES.roof, roughness: 0.95 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.9 });
+  const floorMat = new THREE.MeshStandardMaterial({ map: TEXTURES.planks, roughness: 0.85 });
+  const roofMat = new THREE.MeshStandardMaterial({ map: TEXTURES.roof, roughness: 0.92 });
 
-  // Slightly raised wood floor
   const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, depth), floorMat);
   floor.position.y = 0.08;
   floor.receiveShadow = true;
   cabin.add(floor);
 
   const t = 0.28;
-  // Back wall
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(width, height, t), wallMat);
   backWall.position.set(0, height / 2, -depth / 2 + t / 2);
   backWall.castShadow = true;
   backWall.receiveShadow = true;
   cabin.add(backWall);
 
-  // Left & Right walls
   const leftWall = new THREE.Mesh(new THREE.BoxGeometry(t, height, depth), wallMat);
   leftWall.position.set(-width / 2 + t / 2, height / 2, 0);
   leftWall.castShadow = true;
@@ -643,7 +668,6 @@ export function createEnterableCabinMesh(width = 7.2, depth = 6.4, height = 3.6)
   rightWall.receiveShadow = true;
   cabin.add(rightWall);
 
-  // Front wall split for doorway (doorway width = 2.2)
   const sideW = (width - 2.2) / 2;
   const frontL = new THREE.Mesh(new THREE.BoxGeometry(sideW, height, t), wallMat);
   frontL.position.set(-width / 2 + sideW / 2, height / 2, depth / 2 - t / 2);
@@ -653,29 +677,25 @@ export function createEnterableCabinMesh(width = 7.2, depth = 6.4, height = 3.6)
   lintel.position.set(0, height - 0.425, depth / 2 - t / 2);
   cabin.add(frontL, frontR, lintel);
 
-  // Sloped roof
   const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.82, 2.2, 4), roofMat);
   roof.position.y = height + 1.05;
   roof.rotation.y = Math.PI / 4;
   roof.castShadow = true;
   cabin.add(roof);
 
-  // Interior warm lantern light
-  const lamp = new THREE.PointLight(0xff9c42, 1.6, 11);
-  lamp.position.set(0, height - 0.6, 0);
+  // Brighter interior warm lantern
+  const lamp = new THREE.PointLight(0xffb566, 2.6, 14);
+  lamp.position.set(0, height - 0.55, 0);
   cabin.add(lamp);
 
   return cabin;
 }
 
-/**
- * Classic Resident Evil Typewriter Save Point on a wooden table
- */
 export function createTypewriterMesh(): THREE.Group {
   const g = new THREE.Group();
   const tableMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.85 });
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, metalness: 0.55, roughness: 0.35 });
-  const paperMat = new THREE.MeshStandardMaterial({ color: 0xf0e8d4, roughness: 0.9 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x262930, metalness: 0.55, roughness: 0.35 });
+  const paperMat = new THREE.MeshStandardMaterial({ color: 0xf7f0de, roughness: 0.85 });
 
   const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.85), tableMat);
   tableTop.position.y = 0.86;
@@ -689,7 +709,6 @@ export function createTypewriterMesh(): THREE.Group {
   }
   g.add(tableTop);
 
-  // Typewriter chassis
   const base = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.18, 0.42), bodyMat);
   base.position.set(0, 1.0, 0);
   const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.62, 8), bodyMat);
@@ -700,7 +719,6 @@ export function createTypewriterMesh(): THREE.Group {
   paper.rotation.x = -0.25;
   g.add(base, roller, paper);
 
-  // Subtle green save glow beacon
   const glow = new THREE.Mesh(
     new THREE.SphereGeometry(0.08, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0x4cff7b })
@@ -711,12 +729,9 @@ export function createTypewriterMesh(): THREE.Group {
   return g;
 }
 
-/**
- * Ancient Puzzle Pedestal (Emblem / Altar / Bell Lock)
- */
 export function createPuzzlePedestalMesh(): THREE.Group {
   const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.92 });
+  const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.9 });
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 1.5), stoneMat);
   base.position.y = 0.2;
   const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.45, 0.95), stoneMat);
@@ -730,26 +745,23 @@ export function createPuzzlePedestalMesh(): THREE.Group {
   crystal.position.y = 2.15;
   crystal.name = 'puzzleCrystal';
 
-  const light = new THREE.PointLight(0x3bf0ff, 1.3, 9);
+  const light = new THREE.PointLight(0x3bf0ff, 2.0, 12);
   light.position.y = 2.2;
 
   g.add(base, pillar, crystal, light);
   return g;
 }
 
-/**
- * Glowing Lore Note on wooden stand
- */
 export function createLoreNoteMesh(): THREE.Group {
   const g = new THREE.Group();
   const paper = new THREE.Mesh(
     new THREE.BoxGeometry(0.45, 0.03, 0.56),
-    new THREE.MeshStandardMaterial({ color: 0xf2e4bc, emissive: 0x4a3b14 })
+    new THREE.MeshStandardMaterial({ color: 0xfaecc8, emissive: 0x5c4a18 })
   );
   paper.position.y = 0.92;
   const stand = new THREE.Mesh(
     new THREE.BoxGeometry(0.85, 0.9, 0.75),
-    new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.9 })
+    new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.88 })
   );
   stand.position.y = 0.45;
   const spark = new THREE.Mesh(
@@ -761,12 +773,9 @@ export function createLoreNoteMesh(): THREE.Group {
   return g;
 }
 
-/**
- * Gnarled Dead Village Tree for RE4 atmosphere
- */
 export function createDeadTreeMesh(): THREE.Group {
   const g = new THREE.Group();
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x2b2017, roughness: 0.96 });
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x3d2e22, roughness: 0.94 });
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 4.2, 6), barkMat);
   trunk.position.y = 2.1;
   trunk.castShadow = true;
