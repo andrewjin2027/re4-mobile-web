@@ -17,7 +17,11 @@ let ui: UIManager;
 const engine = new GameEngine(canvas, input, sound, saveData, {
   onHudUpdate: (hud) => ui?.updateHud(hud),
   onStageEnd: (result) => ui?.showResult(result),
-  onPauseRequest: () => ui?.showPause()
+  onPauseRequest: () => ui?.showPause(),
+  onOpenTypewriter: () => ui?.showTypewriter(),
+  onOpenLore: (stage) => ui?.showLore(stage),
+  onOpenPuzzle: (stage) => ui?.showPuzzle(stage),
+  onOpenCodec: (stage) => ui?.showCodec(stage)
 });
 
 ui = new UIManager(uiRoot, saveData, engine, input, sound);

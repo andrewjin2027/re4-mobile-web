@@ -21,20 +21,22 @@ export class UIManager {
   private input: InputManager;
   private sound: SoundEngine;
 
-  private screen: 'menu' | 'merchant' | 'playing' | 'paused' | 'result' = 'menu';
+  private screen: 'menu' | 'merchant' | 'playing' | 'paused' | 'modal' | 'result' = 'menu';
   private lastResult: StageResult | null = null;
   private showTouchControls = false;
 
-  // Live HUD element refs
   private hudRefs: {
     hpCircle?: SVGCircleElement;
     ammoMag?: HTMLElement;
     ammoRes?: HTMLElement;
     weaponTag?: HTMLElement;
     killsText?: HTMLElement;
+    objectiveText?: HTMLElement;
     pesetasText?: HTMLElement;
     herbsBtn?: HTMLButtonElement;
     kickPrompt?: HTMLElement;
+    interactPrompt?: HTMLElement;
+    dropTag?: HTMLElement;
     bossBox?: HTMLElement;
     bossName?: HTMLElement;
     bossFill?: HTMLElement;
@@ -43,6 +45,7 @@ export class UIManager {
     mercScore?: HTMLElement;
     mercCombo?: HTMLElement;
     banner?: HTMLElement;
+    feedBox?: HTMLElement;
     vignette?: HTMLElement;
     reloadTag?: HTMLElement;
   } = {};
@@ -84,7 +87,6 @@ export class UIManager {
   }
 
   public resumeGame(): void {
-    if (this.screen !== 'paused') return;
     this.screen = 'playing';
     this.engine.setPaused(false);
     this.renderHud();
@@ -95,6 +97,162 @@ export class UIManager {
     this.lastResult = result;
     saveGameData(this.save);
     this.renderResult();
+  }
+
+  public showCodec(stage: StageConfig): void {
+    this.screen = 'modal';
+    let idx = 0;
+    const renderLine = () => {
+      const line = stage.codecIntro[idx];
+      this.sound.playTypewriter();
+      this.root.innerHTML = `
+        <div class="screen-overlay" style="background:rgba(4,8,6,0.75);">
+          <div class="codec-box">
+            <div class="codec-header">
+              <span>📡 CODEC · ${line.role}</span>
+              <span>${idx + 1} / ${stage.codecIntro.length}</span>
+            </div>
+            <div style="font-size:14px; font-weight:800; color:#fff; margin-bottom:6px;">${line.speaker}</div>
+            <div class="codec-text">${line.text}</div>
+            <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:16px;">
+              <button class="re-btn" id="btn-codec-skip">跳过</button>
+              <button class="re-btn re-btn-primary" id="btn-codec-next">${idx < stage.codecIntro.length - 1 ? '下一句 ▶' : '开始行动 ▶'}</button>
+            </div>
+          </div>
+        </div>
+      `;
+      this.root.querySelector('#btn-codec-skip')?.addEventListener('click', () => this.resumeGame());
+      this.root.querySelector('#btn-codec-next')?.addEventListener('click', () => {
+        idx += 1;
+        if (idx < stage.codecIntro.length) renderLine();
+        else this.resumeGame();
+      });
+    };
+    renderLine();
+  }
+
+  public showLore(stage: StageConfig): void {
+    if (!stage.loreNote) {
+      this.resumeGame();
+      return;
+    }
+    this.screen = 'modal';
+    this.root.innerHTML = `
+      <div class="screen-overlay" style="background:rgba(5,5,8,0.82);">
+        <div class="parchment-box">
+          <h2>${stage.loreNote.title}</h2>
+          ${stage.loreNote.lines.map((l) => `<p>${l}</p>`).join('')}
+          <div style="display:flex; justify-content:flex-end; margin-top:18px;">
+            <button class="re-btn re-btn-primary" id="btn-close-lore">收起文献并返回</button>
+          </div>
+        </div>
+      </div>
+    `;
+    this.root.querySelector('#btn-close-lore')?.addEventListener('click', () => this.resumeGame());
+  }
+
+  public showTypewriter(): void {
+    this.screen = 'modal';
+    const stage = this.engine.getCurrentStage();
+    const saveCount = this.save.saveCount ?? 0;
+    this.root.innerHTML = `
+      <div class="screen-overlay">
+        <div class="menu-panel" style="max-width:480px; text-align:center;">
+          <h2 class="re-title-font" style="margin:0; color:#6bf2a5;">TYPEWRITER · 打字机存档点</h2>
+          <p style="font-size:13px; color:#c8c2b6; margin:10px 0 16px;">“是否使用色带记录当前的任务与物资进度？”</p>
+          <div style="background:rgba(0,0,0,0.45); padding:12px; border-radius:4px; font-size:13px; text-align:left; display:flex; flex-direction:column; gap:6px; margin-bottom:18px;">
+            <div>当前章节：<strong>${stage?.cnTitle ?? '未知'}</strong></div>
+            <div>当前资金：<strong style="color:var(--re-gold);">${this.save.pesetas.toLocaleString()} PTAS</strong></div>
+            <div>绿草药库存：<strong style="color:var(--re-green);">x${this.save.herbs}</strong></div>
+            <div>累计存档次数：<strong>${saveCount}</strong> ${this.save.lastSaveTime ? `(${this.save.lastSaveTime})` : ''}</div>
+          </div>
+          <div id="save-status-msg" style="min-height:20px; font-size:13px; color:#6bf2a5; font-weight:700; margin-bottom:12px;"></div>
+          <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+            <button class="re-btn re-btn-primary" id="btn-do-save">💾 写入存档</button>
+            <button class="re-btn" id="btn-close-save">返回游戏</button>
+          </div>
+        </div>
+      </div>
+    `;
+    this.root.querySelector('#btn-do-save')?.addEventListener('click', () => {
+      this.save.saveCount = (this.save.saveCount ?? 0) + 1;
+      this.save.lastSaveTime = new Date().toLocaleTimeString();
+      saveGameData(this.save);
+      this.sound.playTypewriter();
+      this.sound.playPuzzleSolved();
+      const msg = this.root.querySelector('#save-status-msg');
+      if (msg) msg.textContent = '✓ 存档已安全写入色带！';
+      this.engine.pushFeed('💾 打字机存档完成！');
+    });
+    this.root.querySelector('#btn-close-save')?.addEventListener('click', () => this.resumeGame());
+  }
+
+  public showPuzzle(stage: StageConfig): void {
+    const pz = stage.puzzle;
+    if (!pz) {
+      this.resumeGame();
+      return;
+    }
+    this.screen = 'modal';
+    const current: [number, number, number] = [0, 0, 0];
+
+    const renderPuzzle = (errorText = '') => {
+      this.root.innerHTML = `
+        <div class="screen-overlay">
+          <div class="menu-panel" style="max-width:560px; text-align:center;">
+            <h2 class="re-title-font" style="margin:0; color:var(--re-gold);">${pz.title}</h2>
+            <p style="font-size:13px; color:#c8c0b2; margin-top:8px;">${pz.hint}</p>
+
+            <div class="puzzle-dials">
+              ${current
+                .map(
+                  (symIdx, i) => `
+                  <button class="puzzle-dial" data-dial="${i}">
+                    <span style="font-size:11px; color:var(--re-gold);">第 ${i + 1} 环</span>
+                    <span style="font-size:20px;">${pz.symbols[symIdx]}</span>
+                    <span style="font-size:10px; color:#aaa;">点击旋转</span>
+                  </button>
+                `
+                )
+                .join('')}
+            </div>
+
+            <div style="min-height:22px; font-size:13px; font-weight:700; color:#ff646c; margin-bottom:14px;">${errorText}</div>
+
+            <div style="display:flex; justify-content:center; gap:10px;">
+              <button class="re-btn re-btn-gold" id="btn-puzzle-check">🔓 激活石碑机关</button>
+              <button class="re-btn" id="btn-puzzle-cancel">稍后再来</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      this.root.querySelectorAll('[data-dial]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number((btn as HTMLElement).dataset.dial);
+          current[i] = (current[i] + 1) % pz.symbols.length;
+          this.sound.playTypewriter();
+          renderPuzzle();
+        });
+      });
+
+      this.root.querySelector('#btn-puzzle-check')?.addEventListener('click', () => {
+        if (
+          current[0] === pz.solution[0] &&
+          current[1] === pz.solution[1] &&
+          current[2] === pz.solution[2]
+        ) {
+          this.engine.markPuzzleSolved();
+          this.resumeGame();
+        } else {
+          this.sound.playPuzzleError();
+          renderPuzzle('纹章顺序不对……再仔细查看西侧安全木屋里的文献线索！');
+        }
+      });
+
+      this.root.querySelector('#btn-puzzle-cancel')?.addEventListener('click', () => this.resumeGame());
+    };
+    renderPuzzle();
   }
 
   private startStage(stage: StageConfig): void {
@@ -109,17 +267,17 @@ export class UIManager {
         <div class="menu-panel">
           <div class="logo-banner">
             <h1 class="re-title-font">BIOHAZARD 4</h1>
-            <div class="subtitle">MOBILE EDITION · WEB REMAKE</div>
+            <div class="subtitle">MOBILE EDITION · 探索解谜加强版</div>
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-            <div style="display:flex; gap:14px; font-size:14px; font-weight:700;">
+            <div style="display:flex; gap:14px; font-size:14px; font-weight:700; flex-wrap:wrap;">
               <span style="color:var(--re-gold);">💰 ${this.save.pesetas.toLocaleString()} PTAS</span>
               <span style="color:var(--re-green);">🌿 绿草药 x${this.save.herbs}</span>
               <span style="color:#ccc;">🏆 佣兵最高分: ${this.save.mercenariesBestScore.toLocaleString()}</span>
             </div>
             <div style="display:flex; gap:8px;">
-              <button class="re-btn re-btn-gold" id="btn-merchant">🛒 武器商人 (Merchant)</button>
+              <button class="re-btn re-btn-gold" id="btn-merchant">🛒 武器商人</button>
               <button class="re-btn" id="btn-toggle-touch">${this.showTouchControls ? '📱 触屏按键: 开' : '🖥️ 触屏按键: 关'}</button>
             </div>
           </div>
@@ -132,15 +290,15 @@ export class UIManager {
                 <div class="stage-card ${locked ? 'locked' : ''} ${st.isMercenaries ? 'mercenaries' : ''}" data-stage="${st.id}">
                   <div>
                     <div class="stage-meta">
-                      <span>${st.isMercenaries ? 'ARCADE MODE' : `MISSION 0${st.id}`}</span>
+                      <span>${st.isMercenaries ? 'ARCADE MODE' : `CHAPTER 0${st.id}`}</span>
                       <span>${locked ? '🔒 未解锁' : bestRank ? `评价: ${bestRank}` : '可出击'}</span>
                     </div>
                     <h3 style="margin-top:6px;">${st.cnTitle}</h3>
                     <p style="margin-top:6px;">${st.subtitle}</p>
                   </div>
                   <div class="stage-meta" style="margin-top:8px;">
-                    <span>${st.isMercenaries ? '限时 120s' : `目标击杀: ${st.targetKills}`}</span>
-                    <span style="color:#fff;">▶ 开始任务</span>
+                    <span>${st.isMercenaries ? '限时 120s' : '探索 + 解谜 + 战斗'}</span>
+                    <span style="color:#fff;">▶ 出击</span>
                   </div>
                 </div>
               `;
@@ -148,10 +306,10 @@ export class UIManager {
           </div>
 
           <div class="controls-hint">
-            <strong>操作说明（PC 键鼠 / 手机触屏通用）：</strong><br>
-            • <strong>移动</strong>：WASD / 方向键（Shift 奔跑）｜ <strong>瞄准</strong>：按住鼠标右键或 F 键（开启红点激光瞄准）<br>
-            • <strong>射击 / 小刀</strong>：瞄准时左键射击，非瞄准时左键或 V/空格 挥刀 ｜ <strong>换弹</strong>：R 键 ｜ <strong>快速转身180°</strong>：Q 键<br>
-            • <strong>体术回旋踢</strong>：爆头或击中腿部使敌人硬直后，靠近按 <strong>E 键</strong> 发动大范围回旋踢！｜ <strong>使用草药</strong>：H 键 ｜ <strong>切枪</strong>：1~5
+            <strong>新特性指南：</strong><br>
+            • <strong>房屋探索 & 存档</strong>：西侧有两栋可进入的木屋，内含<strong>打字机存档点</strong>、<strong>解谜日志线索</strong>与宝藏木箱！<br>
+            • <strong>3D 高低地形</strong>：东侧有木质斜坡瞭望高台（居高临下狙击），北侧有石阶高台与<strong>三环纹章石碑机关</strong>。<br>
+            • <strong>操作</strong>：WASD 移动 / 右键或 F 激光瞄准 / 左键开火或挥刀 / <strong>E 键</strong>发动体术回旋踢或交互（打字机/阅读/解谜）。
           </div>
         </div>
       </div>
@@ -289,7 +447,7 @@ export class UIManager {
         const id = (btn as HTMLElement).dataset.equip as WeaponId;
         this.save.equippedWeapon = id;
         this.engine.syncSave(this.save);
-        this.sound.playPickup();
+        this.sound.playPickup(false);
         saveGameData(this.save);
         this.renderMerchant();
       });
@@ -323,7 +481,7 @@ export class UIManager {
         if (this.save.pesetas >= 300) {
           this.save.pesetas -= 300;
           this.save.weapons[id].reserve += WEAPONS[id].ammoDropAmount;
-          this.sound.playPickup();
+          this.sound.playPickup(true);
           saveGameData(this.save);
           this.renderMerchant();
         }
@@ -340,8 +498,11 @@ export class UIManager {
         <div class="crosshair-dot"></div>
 
         <div class="hud-top-left">
-          <div class="hud-pill" id="hud-kills">击杀: 0</div>
-          <div class="hud-pill" id="hud-pesetas" style="border-left-color:var(--re-gold);">💰 ${this.save.pesetas} PTAS</div>
+          <div class="hud-pill" id="hud-objective" style="border-left-color:#3bf0ff; max-width:340px;">🎯 探索木屋并解开石碑机关</div>
+          <div style="display:flex; gap:6px;">
+            <div class="hud-pill" id="hud-kills">击杀: 0</div>
+            <div class="hud-pill" id="hud-pesetas" style="border-left-color:var(--re-gold);">💰 ${this.save.pesetas} PTAS</div>
+          </div>
         </div>
 
         <div class="hud-boss-bar" id="hud-boss-box" style="display:none;">
@@ -361,8 +522,12 @@ export class UIManager {
           <button class="re-btn" id="btn-hud-pause" style="padding:6px 10px; font-size:12px;">⏸ 暂停</button>
         </div>
 
-        <div class="context-prompt" id="hud-kick" style="display:none;">[E] KICK · 体术回旋踢！</div>
-        <div class="context-prompt" id="hud-banner" style="top:20%; bottom:auto; display:none; background:rgba(12,12,15,0.86); border-color:var(--re-gold);"></div>
+        <div class="hud-drop-tag" id="hud-drop-tag" style="display:none;"></div>
+        <div class="context-prompt pointer-auto" id="hud-kick" style="display:none; cursor:pointer;">[E] KICK · 体术回旋踢！</div>
+        <div class="context-prompt pointer-auto" id="hud-interact" style="display:none; cursor:pointer; background:linear-gradient(90deg, rgba(20,90,65,0.92), rgba(10,45,35,0.92)); border-color:#6bf2a5;"></div>
+        <div class="context-prompt" id="hud-banner" style="top:19%; bottom:auto; display:none; background:rgba(12,12,15,0.88); border-color:var(--re-gold);"></div>
+
+        <div class="hud-feed" id="hud-feed"></div>
 
         <div class="hud-bottom-right">
           <div class="weapon-bar">
@@ -396,7 +561,7 @@ export class UIManager {
             <div class="touch-buttons">
               <div class="touch-btn" id="tbtn-aim">瞄准</div>
               <div class="touch-btn" id="tbtn-fire" style="background:rgba(160,20,25,0.85);">开火</div>
-              <div class="touch-btn" id="tbtn-kick">体术/刀</div>
+              <div class="touch-btn" id="tbtn-kick" style="border-color:#6bf2a5;">交互/踢</div>
               <div class="touch-btn" id="tbtn-reload">换弹</div>
               <div class="touch-btn" id="tbtn-herb">草药</div>
               <div class="touch-btn" id="tbtn-turn">180°</div>
@@ -414,9 +579,12 @@ export class UIManager {
       ammoRes: this.root.querySelector('#hud-ammo-res') as HTMLElement,
       weaponTag: this.root.querySelector('#hud-weapon-tag') as HTMLElement,
       killsText: this.root.querySelector('#hud-kills') as HTMLElement,
+      objectiveText: this.root.querySelector('#hud-objective') as HTMLElement,
       pesetasText: this.root.querySelector('#hud-pesetas') as HTMLElement,
       herbsBtn: this.root.querySelector('#btn-hud-herb') as HTMLButtonElement,
       kickPrompt: this.root.querySelector('#hud-kick') as HTMLElement,
+      interactPrompt: this.root.querySelector('#hud-interact') as HTMLElement,
+      dropTag: this.root.querySelector('#hud-drop-tag') as HTMLElement,
       bossBox: this.root.querySelector('#hud-boss-box') as HTMLElement,
       bossName: this.root.querySelector('#hud-boss-name') as HTMLElement,
       bossFill: this.root.querySelector('#hud-boss-fill') as HTMLElement,
@@ -425,9 +593,14 @@ export class UIManager {
       mercScore: this.root.querySelector('#hud-merc-score') as HTMLElement,
       mercCombo: this.root.querySelector('#hud-merc-combo') as HTMLElement,
       banner: this.root.querySelector('#hud-banner') as HTMLElement,
+      feedBox: this.root.querySelector('#hud-feed') as HTMLElement,
       vignette: this.root.querySelector('#hud-vignette') as HTMLElement,
       reloadTag: this.root.querySelector('#hud-reload-tag') as HTMLElement
     };
+
+    // Allow clicking/tapping the prompt banners directly on mobile!
+    this.hudRefs.kickPrompt?.addEventListener('click', () => this.input.triggerTouchAction('action'));
+    this.hudRefs.interactPrompt?.addEventListener('click', () => this.input.triggerTouchAction('action'));
 
     this.root.querySelector('#btn-hud-herb')?.addEventListener('click', () => this.engine.useHerb());
     this.root.querySelector('#btn-hud-mute')?.addEventListener('click', () => {
@@ -540,6 +713,10 @@ export class UIManager {
     if (this.hudRefs.weaponTag) this.hudRefs.weaponTag.textContent = WEAPONS[h.weaponId].cnName;
     if (this.hudRefs.reloadTag) this.hudRefs.reloadTag.style.display = h.reloading ? 'block' : 'none';
 
+    if (this.hudRefs.objectiveText) {
+      const elev = h.elevationY > 1.0 ? ` [高台 +${h.elevationY.toFixed(1)}m]` : '';
+      this.hudRefs.objectiveText.textContent = `🎯 ${h.objectiveText}${elev}`;
+    }
     if (this.hudRefs.killsText) {
       this.hudRefs.killsText.textContent = h.isMercenaries
         ? `击杀: ${h.kills}`
@@ -547,7 +724,25 @@ export class UIManager {
     }
     if (this.hudRefs.pesetasText) this.hudRefs.pesetasText.textContent = `💰 ${h.pesetas} PTAS`;
     if (this.hudRefs.herbsBtn) this.hudRefs.herbsBtn.textContent = `🌿 ${h.herbs} (H)`;
+
     if (this.hudRefs.kickPrompt) this.hudRefs.kickPrompt.style.display = h.canKick ? 'block' : 'none';
+    if (this.hudRefs.interactPrompt) {
+      const showInter = !h.canKick && Boolean(h.interactPrompt);
+      this.hudRefs.interactPrompt.style.display = showInter ? 'block' : 'none';
+      if (showInter && h.interactPrompt) this.hudRefs.interactPrompt.textContent = h.interactPrompt;
+    }
+
+    if (this.hudRefs.dropTag) {
+      this.hudRefs.dropTag.style.display = h.nearbyDropLabel ? 'block' : 'none';
+      if (h.nearbyDropLabel) this.hudRefs.dropTag.textContent = `✨ 附近掉落物：${h.nearbyDropLabel}`;
+    }
+
+    if (this.hudRefs.feedBox) {
+      this.hudRefs.feedBox.innerHTML = h.feedMessages
+        .map((m) => `<div class="hud-feed-item">${m}</div>`)
+        .join('');
+    }
+
     if (this.hudRefs.vignette) this.hudRefs.vignette.classList.toggle('hit', h.hitFlash);
 
     if (this.hudRefs.banner) {

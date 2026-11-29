@@ -5,9 +5,14 @@ import {
   TEXTURES,
   createBarrelMesh,
   createCrateMesh,
+  createDeadTreeMesh,
   createEnemyMesh,
+  createEnterableCabinMesh,
   createLeonMesh,
+  createLoreNoteMesh,
   createPickupMesh,
+  createPuzzlePedestalMesh,
+  createTypewriterMesh,
   updateWeaponVisual
 } from '../assets/ProceduralMeshes';
 import { SoundEngine } from '../audio/SoundEngine';
@@ -24,17 +29,25 @@ import {
   getWeaponReloadTime
 } from '../types/game';
 
+interface BoxCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  maxY?: number;
+}
+
 interface Obstacle {
   x: number;
   z: number;
   radius: number;
-  mesh: THREE.Object3D;
 }
 
 interface BreakableProp {
   id: number;
   kind: 'crate' | 'barrel';
   x: number;
+  y: number;
   z: number;
   radius: number;
   hp: number;
@@ -50,6 +63,7 @@ interface EnemyEntity {
   damage: number;
   attackRange: number;
   x: number;
+  y: number;
   z: number;
   yaw: number;
   staggerTimer: number;
@@ -64,11 +78,25 @@ interface EnemyEntity {
 interface PickupEntity {
   id: number;
   type: PickupType;
+  label: string;
   amount: number;
   x: number;
+  y: number;
   z: number;
-  life: number;
+  vy: number;
   mesh: THREE.Group;
+}
+
+interface Interactable {
+  id: string;
+  kind: 'typewriter' | 'lore' | 'puzzle';
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  done?: boolean;
+  mesh: THREE.Object3D;
 }
 
 interface Particle {
@@ -88,21 +116,24 @@ export interface HudSnapshot {
   mag: number;
   reserve: number;
   reloading: boolean;
-  reloadProgress: number;
   kills: number;
   targetKills: number;
   stageTitle: string;
+  objectiveText: string;
   isMercenaries: boolean;
   timeLeft: number;
   score: number;
   combo: number;
-  comboTimer: number;
   canKick: boolean;
+  interactPrompt: string | null;
+  nearbyDropLabel: string | null;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;
   bannerText: string | null;
+  feedMessages: string[];
   hitFlash: boolean;
+  elevationY: number;
 }
 
 export interface StageResult {
@@ -133,13 +164,13 @@ export class GameEngine {
   // Player state
   private leon: PlayerMeshParts;
   private playerX = 0;
+  private playerY = 0;
   private playerZ = 0;
-  private yaw = 0;
-  private pitch = 0.08;
+  private yaw = Math.PI;
+  private pitch = 0.06;
   private hp = 100;
   private fireCooldown = 0;
   private reloadTimer = 0;
-  private reloadDuration = 1;
   private meleeTimer = 0;
   private kickTimer = 0;
   private muzzleFlashTimer = 0;
@@ -147,6 +178,7 @@ export class GameEngine {
   private cameraShake = 0;
   private invulnTimer = 0;
   private walkCycle = 0;
+  private stepTimer = 0;
 
   // Camera smoothing
   private camFov = 62;
@@ -156,10 +188,13 @@ export class GameEngine {
   // World entities
   private worldGroup = new THREE.Group();
   private obstacles: Obstacle[] = [];
+  private boxColliders: BoxCollider[] = [];
   private props: BreakableProp[] = [];
   private enemies: EnemyEntity[] = [];
   private pickups: PickupEntity[] = [];
+  private interactables: Interactable[] = [];
   private particles: Particle[] = [];
+  private dustPoints: THREE.Points | null = null;
   private nextEntityId = 1;
 
   // Stage progress
@@ -173,13 +208,20 @@ export class GameEngine {
   private score = 0;
   private combo = 0;
   private comboTimer = 0;
+  private puzzleSolved = false;
+  private loreRead = false;
   private bannerText: string | null = null;
   private bannerTimer = 0;
+  private feedMessages: Array<{ text: string; timer: number }> = [];
 
   private raycaster = new THREE.Raycaster();
   private onHudUpdate: (hud: HudSnapshot) => void;
   private onStageEnd: (result: StageResult) => void;
   private onPauseRequest: () => void;
+  private onOpenTypewriter: () => void;
+  private onOpenLore: (stage: StageConfig) => void;
+  private onOpenPuzzle: (stage: StageConfig) => void;
+  private onOpenCodec: (stage: StageConfig) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -190,6 +232,10 @@ export class GameEngine {
       onHudUpdate: (hud: HudSnapshot) => void;
       onStageEnd: (result: StageResult) => void;
       onPauseRequest: () => void;
+      onOpenTypewriter: () => void;
+      onOpenLore: (stage: StageConfig) => void;
+      onOpenPuzzle: (stage: StageConfig) => void;
+      onOpenCodec: (stage: StageConfig) => void;
     }
   ) {
     this.input = input;
@@ -198,15 +244,21 @@ export class GameEngine {
     this.onHudUpdate = callbacks.onHudUpdate;
     this.onStageEnd = callbacks.onStageEnd;
     this.onPauseRequest = callbacks.onPauseRequest;
+    this.onOpenTypewriter = callbacks.onOpenTypewriter;
+    this.onOpenLore = callbacks.onOpenLore;
+    this.onOpenPuzzle = callbacks.onOpenPuzzle;
+    this.onOpenCodec = callbacks.onOpenCodec;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, 140);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, 160);
 
     this.leon = createLeonMesh();
     this.scene.add(this.leon.root);
@@ -226,6 +278,32 @@ export class GameEngine {
     updateWeaponVisual(this.leon.weaponMesh, this.save.equippedWeapon);
   }
 
+  public getCurrentStage(): StageConfig | null {
+    return this.stage;
+  }
+
+  public getPlayerHp(): number {
+    return Math.ceil(this.hp);
+  }
+
+  public markPuzzleSolved(): void {
+    if (!this.stage || this.puzzleSolved) return;
+    this.puzzleSolved = true;
+    this.sound.playPuzzleSolved();
+    this.sound.playDoorOpen();
+    const reward = 500 + this.stage.id * 200;
+    this.save.pesetas += reward;
+    this.pesetasEarned += reward;
+    const pz = this.interactables.find((i) => i.kind === 'puzzle');
+    if (pz) {
+      pz.done = true;
+      const crystal = pz.mesh.getObjectByName('puzzleCrystal') as THREE.Mesh | undefined;
+      if (crystal) (crystal.material as THREE.MeshBasicMaterial).color.setHex(0x3ddc60);
+    }
+    this.pushFeed(`🔓 机关已解开！获得 +${reward} PTAS`);
+    this.showBanner('机关已解开！消灭残余敌人完成本章', 3.0);
+  }
+
   public startStage(stage: StageConfig): void {
     this.stage = stage;
     this.clearWorld();
@@ -233,7 +311,8 @@ export class GameEngine {
 
     this.playerX = stage.playerStart[0];
     this.playerZ = stage.playerStart[2];
-    this.yaw = Math.PI; // face toward center (0,0,0)
+    this.playerY = this.getGroundHeight(this.playerX, this.playerZ);
+    this.yaw = Math.PI;
     this.pitch = 0.05;
     this.hp = this.save.maxHealth;
     this.fireCooldown = 0;
@@ -253,6 +332,9 @@ export class GameEngine {
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
+    this.puzzleSolved = !stage.puzzle;
+    this.loreRead = false;
+    this.feedMessages = [];
 
     this.showBanner(stage.cnTitle, 3.2);
     updateWeaponVisual(this.leon.weaponMesh, this.save.equippedWeapon);
@@ -264,6 +346,12 @@ export class GameEngine {
     this.lastTime = performance.now();
     cancelAnimationFrame(this.rafId);
     this.loop(this.lastTime);
+
+    // Trigger opening story codec if available
+    if (stage.codecIntro.length > 0) {
+      this.setPaused(true);
+      this.onOpenCodec(stage);
+    }
   }
 
   public setPaused(paused: boolean): void {
@@ -284,10 +372,50 @@ export class GameEngine {
   private clearWorld(): void {
     this.worldGroup.clear();
     this.obstacles = [];
+    this.boxColliders = [];
     this.props = [];
     this.enemies = [];
     this.pickups = [];
+    this.interactables = [];
     this.particles = [];
+    this.dustPoints = null;
+  }
+
+  /**
+   * 3D Elevation Height Map:
+   * - East Watchtower Deck: x in [10, 17], z in [-5, 5] => y = 2.5
+   * - East Wooden Ramp:     x in [4.5, 10], z in [-2.2, 2.2] => smooth ramp 0 -> 2.5
+   * - North Stone Terrace:  x in [-6.5, 6.5], z in [-24, -14] => y = 1.6
+   * - North Stone Stairs:   x in [-3.2, 3.2], z in [-14, -10] => smooth ramp 0 -> 1.6
+   * - Cabin Wood Floor:     inside cabins => y = 0.16
+   */
+  public getGroundHeight(x: number, z: number): number {
+    // East watchtower platform
+    if (x >= 10 && x <= 17 && z >= -5 && z <= 5) return 2.5;
+    // East ramp
+    if (x >= 4.5 && x < 10 && z >= -2.3 && z <= 2.3) {
+      const t = (x - 4.5) / 5.5;
+      return THREE.MathUtils.clamp(t, 0, 1) * 2.5;
+    }
+    // North altar terrace
+    if (x >= -6.5 && x <= 6.5 && z >= -24 && z <= -14) return 1.6;
+    // North stairs
+    if (x >= -3.2 && x <= 3.2 && z > -14 && z <= -10) {
+      const t = (-10 - z) / 4.0;
+      return THREE.MathUtils.clamp(t, 0, 1) * 1.6;
+    }
+    // Safe cabin interior floor
+    if (x >= -17.6 && x <= -10.4 && z >= 0.8 && z <= 7.2) return 0.16;
+    // Supply shed interior floor
+    if (x >= -16.6 && x <= -9.4 && z >= -15.2 && z <= -8.8) return 0.16;
+    return 0;
+  }
+
+  private isOnWoodSurface(x: number, z: number): boolean {
+    if (x >= 4.5 && x <= 17 && z >= -5 && z <= 5) return true;
+    if (x >= -17.6 && x <= -10.4 && z >= 0.8 && z <= 7.2) return true;
+    if (x >= -16.6 && x <= -9.4 && z >= -15.2 && z <= -8.8) return true;
+    return false;
   }
 
   private seededRandom(seed: number): () => number {
@@ -300,164 +428,297 @@ export class GameEngine {
 
   private buildStageEnvironment(stage: StageConfig): void {
     this.scene.background = new THREE.Color(stage.skyColor);
-    this.scene.fog = new THREE.FogExp2(stage.fogColor, 0.026);
+    this.scene.fog = new THREE.FogExp2(stage.fogColor, 0.025);
 
-    const amb = new THREE.AmbientLight(0xd9d2c5, stage.ambientIntensity);
-    this.worldGroup.add(amb);
+    const hemi = new THREE.HemisphereLight(0x9ca6b8, 0x3b2f24, stage.ambientIntensity);
+    this.worldGroup.add(hemi);
 
-    const dir = new THREE.DirectionalLight(0xffe6cc, 0.95);
-    dir.position.set(18, 30, 14);
+    const dir = new THREE.DirectionalLight(stage.id === 3 ? 0xa3b8e8 : 0xffdfc2, 1.05);
+    dir.position.set(20, 32, 16);
     dir.castShadow = true;
     dir.shadow.mapSize.set(1024, 1024);
     dir.shadow.camera.near = 2;
-    dir.shadow.camera.far = 90;
-    const d = 36;
+    dir.shadow.camera.far = 95;
+    const d = 38;
     dir.shadow.camera.left = -d;
     dir.shadow.camera.right = d;
     dir.shadow.camera.top = d;
     dir.shadow.camera.bottom = -d;
     this.worldGroup.add(dir);
 
-    // Ground
+    // Base Ground
     const groundTex = stage.id === 4 ? TEXTURES.stone.clone() : TEXTURES.dirt.clone();
     groundTex.needsUpdate = true;
-    groundTex.repeat.set(22, 22);
+    groundTex.repeat.set(24, 24);
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(stage.arenaRadius * 2.4, stage.arenaRadius * 2.4),
-      new THREE.MeshLambertMaterial({ map: groundTex, color: stage.groundColor })
+      new THREE.PlaneGeometry(stage.arenaRadius * 2.5, stage.arenaRadius * 2.5),
+      new THREE.MeshStandardMaterial({ map: groundTex, color: stage.groundColor, roughness: 0.95 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.worldGroup.add(ground);
 
-    const rand = this.seededRandom(stage.propSeed);
+    // 1. EAST ELEVATED WATCHTOWER + RAMP (3D Verticality!)
+    const plankMat = new THREE.MeshStandardMaterial({ map: TEXTURES.planks, roughness: 0.88 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(7.0, 2.5, 10.0), plankMat);
+    deck.position.set(13.5, 1.25, 0);
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    this.worldGroup.add(deck);
 
-    // Perimeter fence / stone walls
-    const wallCount = 24;
+    // Wooden ramp connecting x=4.5 (y=0) to x=10 (y=2.5)
+    const rampLen = Math.hypot(5.5, 2.5);
+    const rampAngle = Math.atan2(2.5, 5.5);
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.22, 4.4), plankMat);
+    ramp.position.set(7.25, 1.18, 0);
+    ramp.rotation.z = rampAngle;
+    ramp.receiveShadow = true;
+    ramp.castShadow = true;
+    this.worldGroup.add(ramp);
+
+    // Watchtower railings & lantern
+    const railMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.9 });
+    const backRail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 10), railMat);
+    backRail.position.set(16.9, 2.95, 0);
+    this.worldGroup.add(backRail);
+    const towerLight = new THREE.PointLight(0xff9933, 1.4, 14);
+    towerLight.position.set(13.5, 4.2, 0);
+    this.worldGroup.add(towerLight);
+
+    // 2. NORTH STONE TERRACE + STAIRS (Puzzle Altar High Ground!)
+    const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.92 });
+    const terrace = new THREE.Mesh(new THREE.BoxGeometry(13.0, 1.6, 10.0), stoneMat);
+    terrace.position.set(0, 0.8, -19.0);
+    terrace.castShadow = true;
+    terrace.receiveShadow = true;
+    this.worldGroup.add(terrace);
+
+    const stairLen = Math.hypot(4.0, 1.6);
+    const stairAngle = Math.atan2(1.6, 4.0);
+    const stairs = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.25, stairLen), stoneMat);
+    stairs.position.set(0, 0.72, -12.0);
+    stairs.rotation.x = stairAngle;
+    stairs.receiveShadow = true;
+    this.worldGroup.add(stairs);
+
+    // 3. ENTERABLE SAFE CABIN (West side: x = -14, z = 4, doorway facing +Z)
+    this.addEnterableCabin(-14, 4, 7.2, 6.4);
+
+    // Typewriter Save Point inside Safe Cabin
+    const typewriter = createTypewriterMesh();
+    typewriter.position.set(-15.8, 0.16, 2.2);
+    this.worldGroup.add(typewriter);
+    this.interactables.push({
+      id: 'typewriter_save',
+      kind: 'typewriter',
+      label: '[E] 打字机存档 (SAVE)',
+      x: -15.8,
+      y: 0.16,
+      z: 2.2,
+      radius: 2.3,
+      mesh: typewriter
+    });
+
+    // Lore Note (Clue for the Puzzle) inside Safe Cabin
+    if (stage.loreNote) {
+      const loreMesh = createLoreNoteMesh();
+      loreMesh.position.set(-12.0, 0.16, 2.2);
+      this.worldGroup.add(loreMesh);
+      this.interactables.push({
+        id: 'lore_note',
+        kind: 'lore',
+        label: `[E] 阅读 ${stage.loreNote.title}`,
+        x: -12.0,
+        y: 0.16,
+        z: 2.2,
+        radius: 2.2,
+        mesh: loreMesh
+      });
+    }
+
+    // 4. ENTERABLE SUPPLY SHED (Northwest: x = -13, z = -12)
+    this.addEnterableCabin(-13, -12, 7.2, 6.4);
+    // Treasure hidden inside the supply shed!
+    this.spawnPickup('treasure', 800, -13, -13.2, 0.16, '精致红宝石 (800 PTAS)');
+
+    // 5. PUZZLE PEDESTAL on North Stone Terrace
+    if (stage.puzzle) {
+      const pedestal = createPuzzlePedestalMesh();
+      pedestal.position.set(0, 1.6, -19.5);
+      this.worldGroup.add(pedestal);
+      this.interactables.push({
+        id: 'stage_puzzle',
+        kind: 'puzzle',
+        label: `[E] 调查机关：${stage.puzzle.title}`,
+        x: 0,
+        y: 1.6,
+        z: -19.5,
+        radius: 2.8,
+        mesh: pedestal
+      });
+    }
+
+    // Perimeter stone/wooden boundary walls
+    const wallCount = 26;
     for (let i = 0; i < wallCount; i++) {
       const angle = (i / wallCount) * Math.PI * 2;
       const r = stage.arenaRadius;
-      const wx = Math.cos(angle) * r;
-      const wz = Math.sin(angle) * r;
       const wall = new THREE.Mesh(
-        new THREE.BoxGeometry(9.5, 3.4, 1.4),
-        new THREE.MeshLambertMaterial({ map: stage.id === 4 ? TEXTURES.stone : TEXTURES.wood })
+        new THREE.BoxGeometry(9.2, 3.8, 1.4),
+        new THREE.MeshStandardMaterial({ map: stage.id === 4 ? TEXTURES.stone : TEXTURES.wood, roughness: 0.94 })
       );
-      wall.position.set(wx, 1.7, wz);
+      wall.position.set(Math.cos(angle) * r, 1.9, Math.sin(angle) * r);
       wall.rotation.y = -angle + Math.PI / 2;
       wall.castShadow = true;
       wall.receiveShadow = true;
       this.worldGroup.add(wall);
     }
 
-    // Village Cabins / Castle Pillars
-    const structCount = 6;
-    for (let i = 0; i < structCount; i++) {
-      const angle = (i / structCount) * Math.PI * 2 + 0.4;
-      const dist = 12 + rand() * 11;
-      const x = Math.cos(angle) * dist;
-      const z = Math.sin(angle) * dist;
-
-      if (stage.id === 4) {
-        const pillar = new THREE.Mesh(
-          new THREE.BoxGeometry(2.6, 5.5, 2.6),
-          new THREE.MeshLambertMaterial({ map: TEXTURES.stone })
-        );
-        pillar.position.set(x, 2.75, z);
-        pillar.castShadow = true;
-        pillar.receiveShadow = true;
-        this.worldGroup.add(pillar);
-        this.obstacles.push({ x, z, radius: 1.8, mesh: pillar });
-      } else {
-        const house = new THREE.Group();
-        const walls = new THREE.Mesh(
-          new THREE.BoxGeometry(4.4, 3.2, 4.0),
-          new THREE.MeshLambertMaterial({ map: TEXTURES.wood })
-        );
-        walls.position.y = 1.6;
-        walls.castShadow = true;
-        walls.receiveShadow = true;
-        const roof = new THREE.Mesh(
-          new THREE.ConeGeometry(3.6, 1.8, 4),
-          new THREE.MeshLambertMaterial({ color: 0x3b2318 })
-        );
-        roof.position.y = 4.1;
-        roof.rotation.y = Math.PI / 4;
-        house.add(walls, roof);
-        house.position.set(x, 0, z);
-        house.rotation.y = rand() * Math.PI;
-        this.worldGroup.add(house);
-        this.obstacles.push({ x, z, radius: 2.6, mesh: house });
-      }
+    // Gnarled Dead Trees + Flickering Torches for RE4 Atmosphere
+    const rand = this.seededRandom(stage.propSeed);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.15;
+      const r = 24 + rand() * 6;
+      const tx = Math.cos(a) * r;
+      const tz = Math.sin(a) * r;
+      if (this.isBlocked(tx, tz, 1.5, 0)) continue;
+      const tree = createDeadTreeMesh();
+      tree.position.set(tx, 0, tz);
+      tree.rotation.y = rand() * Math.PI * 2;
+      this.worldGroup.add(tree);
+      this.obstacles.push({ x: tx, z: tz, radius: 0.5 });
     }
 
-    // Torches with warm point lights
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.25;
-      const tx = Math.cos(a) * 14;
-      const tz = Math.sin(a) * 14;
+    for (const [tx, tz] of [
+      [-6, 8],
+      [4, 10],
+      [-5, -8],
+      [6, -11]
+    ]) {
+      const ty = this.getGroundHeight(tx, tz);
       const post = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.1, 0.12, 2.2, 6),
-        new THREE.MeshLambertMaterial({ color: 0x3d2817 })
+        new THREE.CylinderGeometry(0.09, 0.12, 2.3, 6),
+        new THREE.MeshStandardMaterial({ color: 0x3b2616 })
       );
-      post.position.set(tx, 1.1, tz);
+      post.position.set(tx, ty + 1.15, tz);
       const flame = new THREE.Mesh(
-        new THREE.SphereGeometry(0.18, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0xff7b1c })
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshBasicMaterial({ color: 0xff8424 })
       );
-      flame.position.set(tx, 2.3, tz);
-      const light = new THREE.PointLight(0xff7722, 1.4, 15);
-      light.position.set(tx, 2.5, tz);
+      flame.position.set(tx, ty + 2.4, tz);
+      const light = new THREE.PointLight(0xff7b24, 1.5, 16);
+      light.position.set(tx, ty + 2.6, tz);
       this.worldGroup.add(post, flame, light);
     }
 
-    // Breakable Crates & Explosive Barrels
-    for (let i = 0; i < 10; i++) {
-      const angle = rand() * Math.PI * 2;
-      const dist = 5 + rand() * 19;
-      const x = Math.cos(angle) * dist;
-      const z = Math.sin(angle) * dist;
-      if (this.isBlocked(x, z, 1.5)) continue;
+    // Breakable Crates & Explosive Barrels (including inside cabins & on watchtower!)
+    const fixedProps: Array<{ kind: 'crate' | 'barrel'; x: number; z: number }> = [
+      { kind: 'crate', x: -15.8, z: 5.5 }, // Inside safe cabin
+      { kind: 'crate', x: -11.5, z: -13.5 }, // Inside supply shed
+      { kind: 'crate', x: 14.5, z: -2.8 }, // On elevated watchtower!
+      { kind: 'barrel', x: 2.5, z: 2.0 }, // Center square red barrel
+      { kind: 'barrel', x: -3.5, z: -5.5 },
+      { kind: 'barrel', x: 11.5, z: 3.2 }, // Watchtower barrel
+      { kind: 'crate', x: 4.5, z: -18.5 }, // North terrace crate
+      { kind: 'crate', x: -4.5, z: 12.5 },
+      { kind: 'crate', x: 8.5, z: 12.0 }
+    ];
 
-      const isBarrel = i % 3 === 0;
-      const mesh = isBarrel ? createBarrelMesh() : createCrateMesh();
-      mesh.position.x = x;
-      mesh.position.z = z;
+    for (const fp of fixedProps) {
+      const y = this.getGroundHeight(fp.x, fp.z);
+      const mesh = fp.kind === 'barrel' ? createBarrelMesh() : createCrateMesh();
+      const hOff = fp.kind === 'barrel' ? 0.66 : 0.56;
+      mesh.position.set(fp.x, y + hOff, fp.z);
       const id = this.nextEntityId++;
       mesh.userData = { propId: id };
       this.worldGroup.add(mesh);
       this.props.push({
         id,
-        kind: isBarrel ? 'barrel' : 'crate',
-        x,
-        z,
-        radius: 0.75,
+        kind: fp.kind,
+        x: fp.x,
+        y,
+        z: fp.z,
+        radius: 0.72,
         hp: 15,
         mesh
       });
     }
 
-    // Mercenaries Time Bonus Crystals
+    // Watchtower High-Ground Treasure/Ammo reward
+    this.spawnPickup('ammo_shotgun', 6, 15.2, 2.5, 2.5, '霰弹枪弹药 x6');
+
+    // Mercenaries Time Bonus Crystals (including one on the Watchtower & Terrace!)
     if (stage.isMercenaries) {
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2;
-        this.spawnPickup('time_bonus', 30, Math.cos(a) * 16, Math.sin(a) * 16);
-      }
+      this.spawnPickup('time_bonus', 30, 14.5, 0, 2.5, '时间沙漏 (+30s)');
+      this.spawnPickup('time_bonus', 30, 0, -20.5, 1.6, '时间沙漏 (+30s)');
+      this.spawnPickup('time_bonus', 30, -14, 4, 0.16, '时间沙漏 (+30s)');
+      this.spawnPickup('time_bonus', 30, 0, 8, 0, '时间沙漏 (+30s)');
     }
+
+    // Floating Atmospheric Ash / Fog Motes
+    const moteCount = 180;
+    const positions = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 60;
+      positions[i * 3 + 1] = 0.5 + Math.random() * 8;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xc9bfa8,
+      size: 0.12,
+      transparent: true,
+      opacity: 0.45
+    });
+    this.dustPoints = new THREE.Points(moteGeo, moteMat);
+    this.worldGroup.add(this.dustPoints);
   }
 
-  private isBlocked(x: number, z: number, radius: number): boolean {
+  private addEnterableCabin(cx: number, cz: number, w: number, d: number): void {
+    const cabin = createEnterableCabinMesh(w, d, 3.6);
+    cabin.position.set(cx, 0, cz);
+    this.worldGroup.add(cabin);
+
+    const hw = w / 2;
+    const hd = d / 2;
+    const t = 0.35;
+    // Back wall
+    this.boxColliders.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz - hd + t });
+    // Left wall
+    this.boxColliders.push({ minX: cx - hw, maxX: cx - hw + t, minZ: cz - hd, maxZ: cz + hd });
+    // Right wall
+    this.boxColliders.push({ minX: cx + hw - t, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd });
+    // Front wall with 2.2m doorway centered at cx
+    this.boxColliders.push({ minX: cx - hw, maxX: cx - 1.1, minZ: cz + hd - t, maxZ: cz + hd });
+    this.boxColliders.push({ minX: cx + 1.1, maxX: cx + hw, minZ: cz + hd - t, maxZ: cz + hd });
+  }
+
+  private isBlocked(x: number, z: number, radius: number, currentY: number): boolean {
     if (!this.stage) return false;
-    if (Math.hypot(x, z) > this.stage.arenaRadius - 1.5) return true;
+    if (Math.hypot(x, z) > this.stage.arenaRadius - 1.4) return true;
     for (const o of this.obstacles) {
       if (Math.hypot(x - o.x, z - o.z) < o.radius + radius) return true;
     }
+    for (const b of this.boxColliders) {
+      if (x + radius > b.minX && x - radius < b.maxX && z + radius > b.minZ && z - radius < b.maxZ) {
+        return true;
+      }
+    }
+    // Prevent walking vertically through the sheer cliff edges of the watchtower or terrace
+    const nextY = this.getGroundHeight(x, z);
+    if (nextY - currentY > 0.75) return true;
     return false;
   }
 
   private showBanner(text: string, duration = 2.5): void {
     this.bannerText = text;
     this.bannerTimer = duration;
+  }
+
+  public pushFeed(text: string): void {
+    this.feedMessages.unshift({ text, timer: 3.5 });
+    if (this.feedMessages.length > 4) this.feedMessages.pop();
   }
 
   private loop = (now: number): void => {
@@ -487,7 +748,16 @@ export class GameEngine {
       if (this.bannerTimer <= 0) this.bannerText = null;
     }
 
-    // Timers
+    for (let i = this.feedMessages.length - 1; i >= 0; i--) {
+      this.feedMessages[i].timer -= dt;
+      if (this.feedMessages[i].timer <= 0) this.feedMessages.splice(i, 1);
+    }
+
+    // Drift dust motes
+    if (this.dustPoints) {
+      this.dustPoints.rotation.y += dt * 0.015;
+    }
+
     this.stageElapsed += dt;
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
     if (this.meleeTimer > 0) this.meleeTimer -= dt;
@@ -500,7 +770,6 @@ export class GameEngine {
       if (this.muzzleFlashTimer <= 0) this.leon.muzzleFlash.visible = false;
     }
 
-    // Weapon switching (1..5)
     if (inp.weaponSlotPressed !== null) {
       const order: WeaponId[] = ['handgun', 'shotgun', 'tmp', 'rifle', 'magnum'];
       const targetId = order[inp.weaponSlotPressed - 1];
@@ -509,21 +778,12 @@ export class GameEngine {
       }
     }
 
-    // Quick Herb Heal
-    if (inp.herbJustPressed) {
-      this.useHerb();
-    }
+    if (inp.herbJustPressed) this.useHerb();
+    if (inp.turn180JustPressed) this.yaw += Math.PI;
 
-    // Quick 180 turn
-    if (inp.turn180JustPressed) {
-      this.yaw += Math.PI;
-    }
-
-    // Camera Look
     this.yaw -= inp.lookDeltaX;
-    this.pitch = THREE.MathUtils.clamp(this.pitch - inp.lookDeltaY, -0.55, 0.65);
+    this.pitch = THREE.MathUtils.clamp(this.pitch - inp.lookDeltaY, -0.65, 0.65);
 
-    // Reloading
     const wId = this.save.equippedWeapon;
     const wState = this.save.weapons[wId];
     const wCfg = WEAPONS[wId];
@@ -540,15 +800,22 @@ export class GameEngine {
       this.startReload();
     }
 
-    // Context Kick Check
+    // Priority 1: Context Kick; Priority 2: World Interactables (Typewriter / Lore / Puzzle)
     const staggeredNear = this.findNearestStaggeredEnemy(3.1);
-    if (inp.actionJustPressed && staggeredNear && this.kickTimer <= 0) {
-      this.performKick(staggeredNear);
+    const nearInteract = this.findNearestInteractable();
+
+    if (inp.actionJustPressed) {
+      if (staggeredNear && this.kickTimer <= 0) {
+        this.performKick(staggeredNear);
+      } else if (nearInteract) {
+        this.triggerInteractable(nearInteract);
+        return;
+      }
     }
 
-    // Player Movement
+    // Player Movement with 3D elevation & footsteps
     const aiming = inp.aiming && this.kickTimer <= 0;
-    const moveSpeed = aiming ? 2.1 : inp.sprint ? 6.6 : 4.5;
+    const moveSpeed = aiming ? 2.2 : inp.sprint ? 6.6 : 4.6;
     if (this.kickTimer <= 0 && (Math.abs(inp.moveX) > 0.02 || Math.abs(inp.moveY) > 0.02)) {
       const forwardX = Math.sin(this.yaw);
       const forwardZ = Math.cos(this.yaw);
@@ -558,25 +825,32 @@ export class GameEngine {
       const dx = (forwardX * inp.moveY + rightX * inp.moveX) * moveSpeed * dt;
       const dz = (forwardZ * inp.moveY + rightZ * inp.moveX) * moveSpeed * dt;
       this.movePlayer(dx, dz);
-      this.walkCycle += dt * (inp.sprint ? 12 : 8);
+      this.walkCycle += dt * (inp.sprint ? 12 : 8.5);
+      this.stepTimer -= dt;
+      if (this.stepTimer <= 0) {
+        this.sound.playFootstep(this.isOnWoodSurface(this.playerX, this.playerZ));
+        this.stepTimer = inp.sprint ? 0.3 : 0.44;
+      }
     } else {
       this.walkCycle = 0;
     }
 
-    // Animate Leon
-    this.leon.root.position.set(this.playerX, 0, this.playerZ);
+    // Smooth elevation tracking
+    const targetY = this.getGroundHeight(this.playerX, this.playerZ);
+    this.playerY = THREE.MathUtils.lerp(this.playerY, targetY, Math.min(1, dt * 14));
+
+    this.leon.root.position.set(this.playerX, this.playerY, this.playerZ);
     this.leon.root.rotation.y = this.yaw;
-    this.leon.leftLeg.rotation.x = Math.sin(this.walkCycle) * 0.45;
-    this.leon.rightLeg.rotation.x = -Math.sin(this.walkCycle) * 0.45;
+    this.leon.leftLeg.rotation.x = Math.sin(this.walkCycle) * 0.48;
+    this.leon.rightLeg.rotation.x = -Math.sin(this.walkCycle) * 0.48;
 
     if (this.kickTimer > 0) {
       this.leon.body.rotation.y = (0.38 - this.kickTimer) * 16;
-      this.leon.rightLeg.rotation.x = -1.2;
+      this.leon.rightLeg.rotation.x = -1.25;
     } else {
       this.leon.body.rotation.y = 0;
     }
 
-    // Arm aiming pose
     if (this.meleeTimer > 0) {
       this.leon.rightArm.rotation.x = -Math.PI / 2 + Math.sin(this.meleeTimer * 22) * 1.1;
     } else if (aiming) {
@@ -585,21 +859,21 @@ export class GameEngine {
       this.leon.rightArm.rotation.x = -0.25;
     }
 
-    // Update Over-the-Shoulder Camera
     this.updateCamera(dt, aiming, wId);
-
-    // Laser Sight & Shooting
     this.updateLaserAndCombat(aiming, inp.firing, inp.fireJustPressed, inp.meleeJustPressed, wId, wCfg);
-
-    // Waves & Mercenaries Spawning
     this.updateSpawning(dt);
-
-    // Update Enemies, Pickups, Particles
     this.updateEnemies(dt);
     this.updatePickups(dt);
     this.updateParticles(dt);
 
-    // Mercenaries Timer & Combo
+    // Rotate puzzle crystal
+    for (const inter of this.interactables) {
+      if (inter.kind === 'puzzle') {
+        const c = inter.mesh.getObjectByName('puzzleCrystal');
+        if (c) c.rotation.y += dt * 1.8;
+      }
+    }
+
     if (this.stage.isMercenaries) {
       this.timeLeft -= dt;
       if (this.comboTimer > 0) {
@@ -612,38 +886,65 @@ export class GameEngine {
         return;
       }
     } else {
-      // Check Stage Clear
       const allWavesSpawned = this.waveIndex >= this.stage.waves.length;
-      if (allWavesSpawned && this.enemies.length === 0) {
+      if (allWavesSpawned && this.enemies.length === 0 && this.puzzleSolved) {
         this.finishStage(true);
         return;
       }
     }
 
-    this.emitHud(staggeredNear !== null);
+    const nearbyDrop = this.findNearestPickupLabel(4.2);
+    this.emitHud(staggeredNear !== null, nearInteract ? nearInteract.label : null, nearbyDrop);
+  }
+
+  private findNearestInteractable(): Interactable | null {
+    for (const inter of this.interactables) {
+      if (inter.done) continue;
+      const d = Math.hypot(inter.x - this.playerX, inter.z - this.playerZ);
+      if (d < inter.radius && Math.abs(inter.y - this.playerY) < 1.5) {
+        return inter;
+      }
+    }
+    return null;
+  }
+
+  private triggerInteractable(inter: Interactable): void {
+    if (!this.stage) return;
+    this.setPaused(true);
+    if (inter.kind === 'typewriter') {
+      this.sound.playTypewriter();
+      this.onOpenTypewriter();
+    } else if (inter.kind === 'lore') {
+      this.loreRead = true;
+      this.sound.playPickup(false);
+      this.onOpenLore(this.stage);
+    } else if (inter.kind === 'puzzle') {
+      this.sound.playTypewriter();
+      this.onOpenPuzzle(this.stage);
+    }
   }
 
   private movePlayer(dx: number, dz: number): void {
-    const r = 0.5;
+    const r = 0.46;
     const nx = this.playerX + dx;
-    if (!this.isBlocked(nx, this.playerZ, r) && !this.hitsProp(nx, this.playerZ, r)) {
+    if (!this.isBlocked(nx, this.playerZ, r, this.playerY) && !this.hitsProp(nx, this.playerZ, r)) {
       this.playerX = nx;
     }
     const nz = this.playerZ + dz;
-    if (!this.isBlocked(this.playerX, nz, r) && !this.hitsProp(this.playerX, nz, r)) {
+    if (!this.isBlocked(this.playerX, nz, r, this.playerY) && !this.hitsProp(this.playerX, nz, r)) {
       this.playerZ = nz;
     }
   }
 
   private hitsProp(x: number, z: number, r: number): boolean {
     for (const p of this.props) {
-      if (Math.hypot(x - p.x, z - p.z) < p.radius + r) return true;
+      if (Math.abs(p.y - this.playerY) < 1.2 && Math.hypot(x - p.x, z - p.z) < p.radius + r) return true;
     }
     return false;
   }
 
   private updateCamera(dt: number, aiming: boolean, wId: WeaponId): void {
-    const targetFov = aiming ? (wId === 'rifle' ? 35 : 46) : 62;
+    const targetFov = aiming ? (wId === 'rifle' ? 34 : 46) : 62;
     const targetDist = aiming ? 1.85 : 3.25;
     const targetShoulder = aiming ? 0.72 : 0.56;
 
@@ -665,13 +966,13 @@ export class GameEngine {
     const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.18;
 
     const camX = this.playerX - forwardX * this.camDist + rightX * this.camShoulder + shakeX;
-    const camY = 1.62 - forwardY * this.camDist + shakeY;
+    const camY = this.playerY + 1.64 - forwardY * this.camDist + shakeY;
     const camZ = this.playerZ - forwardZ * this.camDist + rightZ * this.camShoulder;
 
-    this.camera.position.set(camX, Math.max(0.45, camY), camZ);
+    this.camera.position.set(camX, Math.max(this.playerY + 0.5, camY), camZ);
     this.camera.lookAt(
       this.playerX + forwardX * 14 + rightX * (aiming ? 0.12 : 0.25),
-      1.48 + forwardY * 14,
+      this.playerY + 1.48 + forwardY * 14,
       this.playerZ + forwardZ * 14 + rightZ * (aiming ? 0.12 : 0.25)
     );
   }
@@ -688,7 +989,6 @@ export class GameEngine {
     this.leon.laserLine.visible = showLaser;
     this.leon.laserDot.visible = showLaser;
 
-    // Melee knife
     if (meleeJustPressed || (!aiming && fireJustPressed)) {
       if (this.meleeTimer <= 0 && this.kickTimer <= 0) {
         this.performKnifeSlash();
@@ -758,7 +1058,7 @@ export class GameEngine {
       const data = hit.object.userData as { enemyId?: number; hitbox?: string; propId?: number };
       if (data.propId !== undefined) {
         this.damageProp(data.propId, dmg);
-        this.spawnParticles(hit.point, 0xc29b61, 5);
+        this.spawnParticles(hit.point, 0xc29b61, 7);
       } else if (data.enemyId !== undefined) {
         const enemy = this.enemies.find((e) => e.id === data.enemyId);
         if (enemy) {
@@ -766,7 +1066,7 @@ export class GameEngine {
           const isLegs = data.hitbox === 'legs';
           const mult = isHead ? 2.2 : isLegs ? 0.85 : 1.0;
           this.damageEnemy(enemy, dmg * mult, isHead, isLegs, wId === 'shotgun' || wId === 'magnum');
-          this.spawnParticles(hit.point, 0xaa1118, isHead ? 9 : 4);
+          this.spawnParticles(hit.point, 0xaa1118, isHead ? 10 : 4);
         }
       }
     }
@@ -782,7 +1082,7 @@ export class GameEngine {
       const dx = p.x - this.playerX;
       const dz = p.z - this.playerZ;
       const d = Math.hypot(dx, dz);
-      if (d < 2.3 && (dx * fx + dz * fz) / (d || 1) > 0.25) {
+      if (d < 2.4 && Math.abs(p.y - this.playerY) < 1.3 && (dx * fx + dz * fz) / (d || 1) > 0.25) {
         this.damageProp(p.id, 20);
       }
     }
@@ -791,8 +1091,8 @@ export class GameEngine {
       const dx = e.x - this.playerX;
       const dz = e.z - this.playerZ;
       const d = Math.hypot(dx, dz);
-      if (d < 2.2 && (dx * fx + dz * fz) / (d || 1) > 0.2) {
-        this.damageEnemy(e, 26, false, false, false);
+      if (d < 2.3 && Math.abs(e.y - this.playerY) < 1.3 && (dx * fx + dz * fz) / (d || 1) > 0.2) {
+        this.damageEnemy(e, 28, false, false, false);
       }
     }
   }
@@ -803,7 +1103,7 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (e.staggerTimer <= 0) continue;
       const d = Math.hypot(e.x - this.playerX, e.z - this.playerZ);
-      if (d < bestD) {
+      if (d < bestD && Math.abs(e.y - this.playerY) < 1.2) {
         bestD = d;
         best = e;
       }
@@ -826,20 +1126,19 @@ export class GameEngine {
 
     for (const e of [...this.enemies]) {
       const d = Math.hypot(e.x - this.playerX, e.z - this.playerZ);
-      if (d < 3.4) {
+      if (d < 3.4 && Math.abs(e.y - this.playerY) < 1.4) {
         e.knockbackVx = nx * 9.5;
         e.knockbackVz = nz * 9.5;
         e.staggerTimer = 0;
-        this.damageEnemy(e, 60, false, false, true);
+        this.damageEnemy(e, 62, false, false, true);
       }
     }
   }
 
   private startReload(): void {
     const wId = this.save.equippedWeapon;
-    this.reloadDuration = getWeaponReloadTime(wId, this.save.weapons[wId]);
-    this.reloadTimer = this.reloadDuration;
-    this.sound.playReload();
+    this.reloadTimer = getWeaponReloadTime(wId, this.save.weapons[wId]);
+    this.sound.playReload(wId);
   }
 
   public equipWeapon(id: WeaponId): void {
@@ -853,8 +1152,8 @@ export class GameEngine {
     if (this.save.herbs <= 0 || this.hp >= this.save.maxHealth) return;
     this.save.herbs -= 1;
     this.hp = Math.min(this.save.maxHealth, this.hp + 60);
-    this.sound.playPickup();
-    this.showBanner('使用绿草药：体力恢复', 1.2);
+    this.sound.playHeal();
+    this.pushFeed('🌿 使用绿草药，恢复体力 +60');
   }
 
   private damageProp(propId: number, dmg: number): void {
@@ -869,23 +1168,33 @@ export class GameEngine {
 
     if (prop.kind === 'barrel') {
       this.sound.playExplosion();
-      this.cameraShake = 0.9;
-      this.spawnParticles(new THREE.Vector3(prop.x, 0.8, prop.z), 0xff5500, 18);
+      this.cameraShake = 0.95;
+      this.spawnParticles(new THREE.Vector3(prop.x, prop.y + 0.8, prop.z), 0xff5500, 22);
+      this.pushFeed('💥 油桶引爆！');
       for (const e of [...this.enemies]) {
         const d = Math.hypot(e.x - prop.x, e.z - prop.z);
-        if (d < 6.0) {
-          this.damageEnemy(e, 160 * (1 - d / 6.5), false, false, true);
+        if (d < 6.4) {
+          this.damageEnemy(e, 175 * (1 - d / 6.8), false, false, true);
         }
       }
     } else {
-      // Crate drops loot
+      this.sound.playCrateBreak();
+      this.spawnParticles(new THREE.Vector3(prop.x, prop.y + 0.6, prop.z), 0x8a6238, 14);
       const roll = Math.random();
-      if (roll < 0.35) this.spawnPickup('herb', 1, prop.x, prop.z);
-      else if (roll < 0.75) {
+      if (roll < 0.35) {
+        this.spawnPickup('herb', 1, prop.x, prop.z, prop.y, '绿草药');
+      } else if (roll < 0.78) {
         const w = this.save.equippedWeapon;
-        this.spawnPickup(`ammo_${w}` as PickupType, WEAPONS[w].ammoDropAmount, prop.x, prop.z);
+        this.spawnPickup(
+          `ammo_${w}` as PickupType,
+          WEAPONS[w].ammoDropAmount,
+          prop.x,
+          prop.z,
+          prop.y,
+          `${WEAPONS[w].cnName}弹药 x${WEAPONS[w].ammoDropAmount}`
+        );
       } else {
-        this.spawnPickup('pesetas', 350, prop.x, prop.z);
+        this.spawnPickup('pesetas', 400, prop.x, prop.z, prop.y, '400 PTAS');
       }
     }
   }
@@ -916,10 +1225,13 @@ export class GameEngine {
     if (idx === -1) return;
     this.enemies.splice(idx, 1);
     this.worldGroup.remove(enemy.parts.root);
-    this.spawnParticles(new THREE.Vector3(enemy.x, 1.1, enemy.z), 0x8a0c12, 10);
+    this.spawnParticles(new THREE.Vector3(enemy.x, enemy.y + 1.1, enemy.z), 0x8a0c12, 12);
 
     this.kills += 1;
-    if (wasHeadshot) this.headshots += 1;
+    if (wasHeadshot) {
+      this.headshots += 1;
+      this.pushFeed('🎯 爆头击杀！');
+    }
 
     if (this.stage?.isMercenaries) {
       this.combo += 1;
@@ -928,18 +1240,19 @@ export class GameEngine {
       this.score += basePts * Math.min(10, this.combo);
     }
 
-    // Loot drop
     const roll = Math.random();
     if (enemy.type === 'chainsaw' || enemy.type === 'garrador') {
-      this.spawnPickup('pesetas', 2500, enemy.x, enemy.z);
-      this.spawnPickup('herb', 1, enemy.x + 0.6, enemy.z);
+      this.spawnPickup('treasure', 2500, enemy.x, enemy.z, enemy.y, '染血红宝石 (2500 PTAS)');
+      this.spawnPickup('herb', 1, enemy.x + 0.7, enemy.z, enemy.y, '绿草药');
     } else if (roll < 0.45) {
-      this.spawnPickup('pesetas', 200 + Math.floor(Math.random() * 200), enemy.x, enemy.z);
-    } else if (roll < 0.72) {
+      const amt = 200 + Math.floor(Math.random() * 200);
+      this.spawnPickup('pesetas', amt, enemy.x, enemy.z, enemy.y, `${amt} PTAS`);
+    } else if (roll < 0.75) {
       const w = this.save.equippedWeapon;
-      this.spawnPickup(`ammo_${w}` as PickupType, Math.max(2, Math.round(WEAPONS[w].ammoDropAmount * 0.6)), enemy.x, enemy.z);
-    } else if (roll < 0.84) {
-      this.spawnPickup('herb', 1, enemy.x, enemy.z);
+      const amt = Math.max(2, Math.round(WEAPONS[w].ammoDropAmount * 0.6));
+      this.spawnPickup(`ammo_${w}` as PickupType, amt, enemy.x, enemy.z, enemy.y, `弹药 x${amt}`);
+    } else if (roll < 0.88) {
+      this.spawnPickup('herb', 1, enemy.x, enemy.z, enemy.y, '绿草药');
     }
   }
 
@@ -968,29 +1281,37 @@ export class GameEngine {
       }
       if (wave.enemies.some((g) => g.type === 'chainsaw' || g.type === 'garrador')) {
         this.sound.playChainsaw();
-        this.showBanner(`WARNING: ${this.stage.bossName ?? '强敌出现'}!`, 3.0);
+        this.showBanner(`⚠️ 强敌现身：${this.stage.bossName ?? 'BOSS'}！`, 3.2);
       }
       this.waveIndex += 1;
     }
   }
 
   private spawnEnemy(type: EnemyType): void {
-    const arena = this.stage?.arenaRadius ?? 30;
-    const angle = Math.random() * Math.PI * 2;
-    const dist = Math.min(arena - 3, 18 + Math.random() * 8);
-    const x = Math.cos(angle) * dist;
-    const z = Math.sin(angle) * dist;
+    const spawns: Array<[number, number]> = [
+      [0, -8],
+      [-5, -2],
+      [3, -15],
+      [13, 0],
+      [-4, 8],
+      [6, 12],
+      [-8, -16]
+    ];
+    const pick = spawns[Math.floor(Math.random() * spawns.length)];
+    const x = pick[0] + (Math.random() - 0.5) * 3;
+    const z = pick[1] + (Math.random() - 0.5) * 3;
+    const y = this.getGroundHeight(x, z);
 
     const id = this.nextEntityId++;
     const parts = createEnemyMesh(type, id);
-    parts.root.position.set(x, 0, z);
+    parts.root.position.set(x, y, z);
     this.worldGroup.add(parts.root);
 
     const stats: Record<EnemyType, { hp: number; speed: number; dmg: number; range: number }> = {
-      ganado: { hp: 72, speed: 2.35, dmg: 14, range: 1.55 },
-      zealot: { hp: 105, speed: 2.75, dmg: 18, range: 1.65 },
-      chainsaw: { hp: 420, speed: 2.65, dmg: 42, range: 1.85 },
-      garrador: { hp: 620, speed: 3.1, dmg: 35, range: 2.1 }
+      ganado: { hp: 72, speed: 2.3, dmg: 14, range: 1.55 },
+      zealot: { hp: 105, speed: 2.7, dmg: 18, range: 1.65 },
+      chainsaw: { hp: 420, speed: 2.6, dmg: 40, range: 1.85 },
+      garrador: { hp: 620, speed: 3.05, dmg: 35, range: 2.1 }
     };
 
     const st = stats[type];
@@ -1003,10 +1324,11 @@ export class GameEngine {
       damage: st.dmg,
       attackRange: st.range,
       x,
+      y,
       z,
       yaw: 0,
       staggerTimer: 0,
-      attackCooldown: 0.6,
+      attackCooldown: 0.7,
       windupTimer: 0,
       knockbackVx: 0,
       knockbackVz: 0,
@@ -1020,11 +1342,10 @@ export class GameEngine {
       if (e.hitFlash > 0) e.hitFlash -= dt;
       if (e.attackCooldown > 0) e.attackCooldown -= dt;
 
-      // Knockback decay
       if (Math.hypot(e.knockbackVx, e.knockbackVz) > 0.1) {
         const nx = e.x + e.knockbackVx * dt;
         const nz = e.z + e.knockbackVz * dt;
-        if (!this.isBlocked(nx, nz, 0.5)) {
+        if (!this.isBlocked(nx, nz, 0.45, e.y)) {
           e.x = nx;
           e.z = nz;
         }
@@ -1032,10 +1353,12 @@ export class GameEngine {
         e.knockbackVz *= Math.pow(0.05, dt);
       }
 
+      e.y = THREE.MathUtils.lerp(e.y, this.getGroundHeight(e.x, e.z), Math.min(1, dt * 12));
+
       if (e.staggerTimer > 0) {
         e.staggerTimer -= dt;
-        e.parts.body.rotation.x = 0.45;
-        e.parts.root.position.set(e.x, 0, e.z);
+        e.parts.body.rotation.x = 0.48;
+        e.parts.root.position.set(e.x, e.y, e.z);
         continue;
       }
       e.parts.body.rotation.x = 0;
@@ -1050,30 +1373,28 @@ export class GameEngine {
         e.windupTimer -= dt;
         e.parts.rightArm.rotation.x = -2.1;
         if (e.windupTimer <= 0) {
-          if (dist < e.attackRange + 0.5 && this.invulnTimer <= 0) {
+          if (dist < e.attackRange + 0.55 && Math.abs(e.y - this.playerY) < 1.3 && this.invulnTimer <= 0) {
             this.damagePlayer(e.damage);
           }
-          e.attackCooldown = 1.2;
-          e.parts.rightArm.rotation.x = -0.9;
+          e.attackCooldown = 1.25;
+          e.parts.rightArm.rotation.x = -0.95;
         }
-      } else if (dist <= e.attackRange && e.attackCooldown <= 0) {
+      } else if (dist <= e.attackRange && Math.abs(e.y - this.playerY) < 1.3 && e.attackCooldown <= 0) {
         e.windupTimer = e.type === 'chainsaw' ? 0.55 : 0.45;
         if (e.type === 'chainsaw') this.sound.playChainsaw();
-        else if (Math.random() < 0.45) this.sound.playEnemyGroan();
+        else if (Math.random() < 0.4) this.sound.playEnemyGroan();
       } else if (dist > e.attackRange * 0.85) {
         const step = e.speed * dt;
         const nx = e.x + (dx / dist) * step;
         const nz = e.z + (dz / dist) * step;
-        if (!this.isBlocked(nx, nz, 0.45)) {
-          e.x = nx;
-          e.z = nz;
-        }
+        if (!this.isBlocked(nx, e.z, 0.42, e.y)) e.x = nx;
+        if (!this.isBlocked(e.x, nz, 0.42, e.y)) e.z = nz;
         const t = this.stageElapsed * 6 + e.id;
         e.parts.leftLeg.rotation.x = Math.sin(t) * 0.45;
         e.parts.rightLeg.rotation.x = -Math.sin(t) * 0.45;
       }
 
-      e.parts.root.position.set(e.x, 0, e.z);
+      e.parts.root.position.set(e.x, e.y, e.z);
     }
   }
 
@@ -1088,27 +1409,49 @@ export class GameEngine {
     }
   }
 
-  private spawnPickup(type: PickupType, amount: number, x: number, z: number): void {
+  private spawnPickup(type: PickupType, amount: number, x: number, z: number, groundY: number, label: string): void {
     const mesh = createPickupMesh(type);
-    mesh.position.set(x, 0, z);
+    mesh.position.set(x, groundY + 0.35, z);
     this.worldGroup.add(mesh);
     this.pickups.push({
       id: this.nextEntityId++,
       type,
+      label,
       amount,
       x,
+      y: groundY + 0.35,
       z,
-      life: 25,
+      vy: 3.2,
       mesh
     });
+  }
+
+  private findNearestPickupLabel(maxDist: number): string | null {
+    let best: string | null = null;
+    let bestD = maxDist;
+    for (const p of this.pickups) {
+      const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
+      if (d < bestD && Math.abs(p.y - this.playerY) < 1.5) {
+        bestD = d;
+        best = p.label;
+      }
+    }
+    return best;
   }
 
   private updatePickups(dt: number): void {
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i];
-      p.mesh.rotation.y += dt * 2.4;
+      p.mesh.rotation.y += dt * 2.2;
+      const floorY = this.getGroundHeight(p.x, p.z);
+      if (p.y > floorY || p.vy > 0) {
+        p.vy -= 11 * dt;
+        p.y = Math.max(floorY, p.y + p.vy * dt);
+        if (p.y <= floorY) p.vy = 0;
+        p.mesh.position.y = p.y;
+      }
       const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
-      if (d < 1.35) {
+      if (d < 1.35 && Math.abs(p.y - this.playerY) < 1.3) {
         this.collectPickup(p);
         this.worldGroup.remove(p.mesh);
         this.pickups.splice(i, 1);
@@ -1117,15 +1460,16 @@ export class GameEngine {
   }
 
   private collectPickup(p: PickupEntity): void {
-    this.sound.playPickup();
-    if (p.type === 'pesetas') {
+    this.sound.playPickup(p.type.startsWith('ammo_'));
+    this.pushFeed(`✨ 拾取 ${p.label}`);
+    if (p.type === 'pesetas' || p.type === 'treasure') {
       this.save.pesetas += p.amount;
       this.pesetasEarned += p.amount;
     } else if (p.type === 'herb') {
       this.save.herbs += p.amount;
     } else if (p.type === 'time_bonus') {
       this.timeLeft += p.amount;
-      this.showBanner(`+${p.amount}秒 时间奖励！`, 1.4);
+      this.showBanner(`⏱ +${p.amount}秒 时间奖励！`, 1.4);
     } else if (p.type.startsWith('ammo_')) {
       const wId = p.type.replace('ammo_', '') as WeaponId;
       if (this.save.weapons[wId]) {
@@ -1135,7 +1479,7 @@ export class GameEngine {
   }
 
   private spawnParticles(pos: THREE.Vector3, color: number, count: number): void {
-    const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    const geo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
     const mat = new THREE.MeshBasicMaterial({ color });
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(geo, mat);
@@ -1143,10 +1487,10 @@ export class GameEngine {
       this.worldGroup.add(mesh);
       this.particles.push({
         mesh,
-        vx: (Math.random() - 0.5) * 5,
-        vy: 1.5 + Math.random() * 4,
-        vz: (Math.random() - 0.5) * 5,
-        life: 0.45 + Math.random() * 0.25
+        vx: (Math.random() - 0.5) * 5.5,
+        vy: 1.8 + Math.random() * 4.2,
+        vz: (Math.random() - 0.5) * 5.5,
+        life: 0.48 + Math.random() * 0.25
       });
     }
   }
@@ -1172,7 +1516,7 @@ export class GameEngine {
     const stage = this.stage;
     this.stop();
 
-    const bonus = cleared ? (stage.isMercenaries ? Math.round(this.score * 0.15) : 1000 + stage.id * 400) : 0;
+    const bonus = cleared ? (stage.isMercenaries ? Math.round(this.score * 0.15) : 1000 + stage.id * 450) : 0;
     this.save.pesetas += bonus;
     this.pesetasEarned += bonus;
 
@@ -1187,7 +1531,7 @@ export class GameEngine {
       ? 'C'
       : stage.isMercenaries
         ? this.score >= 25000 ? 'S' : this.score >= 12000 ? 'A' : 'B'
-        : this.hp >= 75 && this.stageElapsed < 95
+        : this.hp >= 75 && this.stageElapsed < 115
           ? 'S'
           : this.hp >= 45
             ? 'A'
@@ -1209,11 +1553,19 @@ export class GameEngine {
     });
   }
 
-  private emitHud(canKick: boolean): void {
+  private emitHud(canKick: boolean, interactPrompt: string | null, nearbyDropLabel: string | null): void {
     if (!this.stage) return;
     const wId = this.save.equippedWeapon;
     const wState = this.save.weapons[wId];
     const boss = this.enemies.find((e) => e.type === 'chainsaw' || e.type === 'garrador');
+
+    const objectiveText = this.stage.isMercenaries
+      ? '连续击杀敌人，拾取沙漏延长时间'
+      : !this.puzzleSolved
+        ? this.loreRead
+          ? `前往北侧高台解开【${this.stage.puzzle?.title}】`
+          : '探索西侧木屋阅读线索，前往北侧高台解开石碑机关'
+        : '机关已解除！消灭所有残余感染者完成任务';
 
     this.onHudUpdate({
       hp: Math.ceil(this.hp),
@@ -1224,21 +1576,24 @@ export class GameEngine {
       mag: wState.mag,
       reserve: wState.reserve,
       reloading: this.reloadTimer > 0,
-      reloadProgress: this.reloadTimer > 0 ? 1 - this.reloadTimer / this.reloadDuration : 0,
       kills: this.kills,
       targetKills: this.stage.targetKills,
       stageTitle: this.stage.cnTitle,
+      objectiveText,
       isMercenaries: Boolean(this.stage.isMercenaries),
       timeLeft: this.timeLeft,
       score: this.score,
       combo: this.combo,
-      comboTimer: this.comboTimer,
       canKick,
+      interactPrompt,
+      nearbyDropLabel,
       bossName: boss ? (boss.type === 'chainsaw' ? 'DR. SALVADOR (电锯男)' : 'GARRADOR (铁爪瞎子)') : null,
       bossHp: boss ? Math.max(0, Math.ceil(boss.hp)) : 0,
       bossMaxHp: boss ? boss.maxHp : 1,
       bannerText: this.bannerText,
-      hitFlash: this.hurtFlashTimer > 0
+      feedMessages: this.feedMessages.map((m) => m.text),
+      hitFlash: this.hurtFlashTimer > 0,
+      elevationY: this.playerY
     });
   }
 }
