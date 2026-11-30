@@ -571,65 +571,67 @@ export function createBarrelMesh(): THREE.Mesh {
 export function createPickupMesh(type: PickupType): THREE.Group {
   const g = new THREE.Group();
   let color = 0xffd700;
-  if (type === 'herb') color = 0x32e655;
-  else if (type.startsWith('ammo_')) color = 0x459bff;
-  else if (type === 'time_bonus') color = 0xffaa00;
-  else if (type === 'treasure') color = 0xff3b7d;
+  if (type === 'herb') color = 0x36ff5c;
+  else if (type.startsWith('ammo_')) color = 0x4da6ff;
+  else if (type === 'time_bonus') color = 0xffb300;
+  else if (type === 'treasure') color = 0xff3b8d;
   else if (type === 'key_item') color = 0x3bf0ff;
 
+  // Bright RE4 vertical light pillar so drops are unmistakable
   const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.24, 2.2, 8, 1, true),
+    new THREE.CylinderGeometry(0.08, 0.34, 3.0, 10, 1, true),
     new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.45,
       side: THREE.DoubleSide,
       depthWrite: false
     })
   );
-  beam.position.y = 1.1;
+  beam.position.y = 1.5;
   g.add(beam);
 
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.28, 0.42, 14),
-    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.68 })
+    new THREE.RingGeometry(0.35, 0.56, 16),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.04;
+  ring.position.y = 0.06;
   g.add(ring);
 
   const itemGroup = new THREE.Group();
-  itemGroup.position.y = 0.42;
+  itemGroup.position.y = 0.72;
+  itemGroup.scale.setScalar(1.35);
   if (type === 'herb') {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.16, 6), new THREE.MeshStandardMaterial({ color: 0x7d502f }));
     itemGroup.add(pot);
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x36f056, emissive: 0x104d1b });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x36f056, emissive: 0x166624 });
     for (let i = 0; i < 4; i++) {
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 4), leafMat);
-      leaf.position.set(Math.cos((i * Math.PI) / 2) * 0.08, 0.16, Math.sin((i * Math.PI) / 2) * 0.08);
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.36, 4), leafMat);
+      leaf.position.set(Math.cos((i * Math.PI) / 2) * 0.09, 0.18, Math.sin((i * Math.PI) / 2) * 0.09);
       leaf.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.35;
       itemGroup.add(leaf);
     }
   } else if (type === 'pesetas') {
-    const coinMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.85, roughness: 0.25, emissive: 0x4a3800 });
+    const coinMat = new THREE.MeshStandardMaterial({ color: 0xffe033, metalness: 0.85, roughness: 0.2, emissive: 0x6b5000 });
     for (let i = 0; i < 3; i++) {
-      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 10), coinMat);
-      coin.position.set(i * 0.04 - 0.04, i * 0.06, 0);
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 10), coinMat);
+      coin.position.set(i * 0.04 - 0.04, i * 0.07, 0);
       itemGroup.add(coin);
     }
   } else if (type === 'treasure' || type === 'key_item') {
     const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.22, 0),
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5, metalness: 0.4, roughness: 0.15 })
+      new THREE.OctahedronGeometry(0.26, 0),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.65, metalness: 0.4, roughness: 0.15 })
     );
     itemGroup.add(gem);
   } else {
     const box = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38, 0.24, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x334763, roughness: 0.55 })
+      new THREE.BoxGeometry(0.42, 0.28, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0x334b6b, emissive: 0x102038, roughness: 0.5 })
     );
     const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 0.07, 0.25),
+      new THREE.BoxGeometry(0.44, 0.09, 0.29),
       new THREE.MeshBasicMaterial({ color })
     );
     itemGroup.add(box, stripe);

@@ -14,6 +14,7 @@ export interface InputState {
   turn180JustPressed: boolean;
   pauseJustPressed: boolean;
   weaponSlotPressed: number | null; // 1..5
+  weaponCycleDelta: number; // -1 or +1 from mouse wheel
 }
 
 export class InputManager {
@@ -28,6 +29,7 @@ export class InputManager {
   private turn180Queued = false;
   private pauseQueued = false;
   private weaponSlotQueued: number | null = null;
+  private weaponCycleQueued = 0;
 
   private lookAccumX = 0;
   private lookAccumY = 0;
@@ -108,6 +110,13 @@ export class InputManager {
     });
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    window.addEventListener('wheel', (e) => {
+      if (!this.active) return;
+      if (Math.abs(e.deltaY) > 4) {
+        this.weaponCycleQueued = e.deltaY > 0 ? 1 : -1;
+      }
+    }, { passive: true });
 
     window.addEventListener('mousemove', (e) => {
       if (!this.active) return;
@@ -191,7 +200,8 @@ export class InputManager {
       herbJustPressed: this.herbQueued,
       turn180JustPressed: this.turn180Queued,
       pauseJustPressed: this.pauseQueued,
-      weaponSlotPressed: this.weaponSlotQueued
+      weaponSlotPressed: this.weaponSlotQueued,
+      weaponCycleDelta: this.weaponCycleQueued
     };
 
     this.lookAccumX = 0;
@@ -204,6 +214,7 @@ export class InputManager {
     this.turn180Queued = false;
     this.pauseQueued = false;
     this.weaponSlotQueued = null;
+    this.weaponCycleQueued = 0;
 
     return state;
   }

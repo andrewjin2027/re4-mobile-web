@@ -37,6 +37,7 @@ export class UIManager {
     kickPrompt?: HTMLElement;
     interactPrompt?: HTMLElement;
     dropTag?: HTMLElement;
+    dropLabels?: HTMLElement;
     bossBox?: HTMLElement;
     bossName?: HTMLElement;
     bossFill?: HTMLElement;
@@ -267,7 +268,7 @@ export class UIManager {
         <div class="menu-panel">
           <div class="logo-banner">
             <h1 class="re-title-font">BIOHAZARD 4</h1>
-            <div class="subtitle">MOBILE EDITION · 探索解谜加强版</div>
+            <div class="subtitle">PC WEB REMAKE · 探索解谜加强版</div>
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
@@ -309,7 +310,7 @@ export class UIManager {
             <strong>新特性指南：</strong><br>
             • <strong>房屋探索 & 存档</strong>：西侧有两栋可进入的木屋，内含<strong>打字机存档点</strong>、<strong>解谜日志线索</strong>与宝藏木箱！<br>
             • <strong>3D 高低地形</strong>：东侧有木质斜坡瞭望高台（居高临下狙击），北侧有石阶高台与<strong>三环纹章石碑机关</strong>。<br>
-            • <strong>操作</strong>：WASD 移动 / 右键或 F 激光瞄准 / 左键开火或挥刀 / <strong>E 键</strong>发动体术回旋踢或交互（打字机/阅读/解谜）。
+            • <strong>PC 键鼠操作</strong>：WASD 移动 / Shift 冲刺 / 鼠标右键或 F 键双手激光瞄准 / 左键开火或挥刀 / 滚轮或 1~5 切枪 / R 换弹 / Q 快速转身180° / <strong>E 键</strong>体术回旋踢与场景交互。
           </div>
         </div>
       </div>
@@ -495,6 +496,7 @@ export class UIManager {
     this.root.innerHTML = `
       <div class="hud-layer">
         <div class="damage-vignette" id="hud-vignette"></div>
+        <div id="hud-drop-labels" style="position:fixed; inset:0; pointer-events:none; overflow:hidden;"></div>
         <div class="crosshair-dot"></div>
 
         <div class="hud-top-left">
@@ -585,6 +587,7 @@ export class UIManager {
       kickPrompt: this.root.querySelector('#hud-kick') as HTMLElement,
       interactPrompt: this.root.querySelector('#hud-interact') as HTMLElement,
       dropTag: this.root.querySelector('#hud-drop-tag') as HTMLElement,
+      dropLabels: this.root.querySelector('#hud-drop-labels') as HTMLElement,
       bossBox: this.root.querySelector('#hud-boss-box') as HTMLElement,
       bossName: this.root.querySelector('#hud-boss-name') as HTMLElement,
       bossFill: this.root.querySelector('#hud-boss-fill') as HTMLElement,
@@ -735,6 +738,15 @@ export class UIManager {
     if (this.hudRefs.dropTag) {
       this.hudRefs.dropTag.style.display = h.nearbyDropLabel ? 'block' : 'none';
       if (h.nearbyDropLabel) this.hudRefs.dropTag.textContent = `✨ 附近掉落物：${h.nearbyDropLabel}`;
+    }
+
+    if (this.hudRefs.dropLabels) {
+      this.hudRefs.dropLabels.innerHTML = h.visibleDrops
+        .map(
+          (d) =>
+            `<div style="position:absolute; left:${d.x}px; top:${d.y}px; transform:translate(-50%,-100%); background:rgba(8,10,14,0.82); border:1px solid ${d.color}; color:${d.color}; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:800; white-space:nowrap; box-shadow:0 2px 10px rgba(0,0,0,0.65);">${d.label}</div>`
+        )
+        .join('');
     }
 
     if (this.hudRefs.feedBox) {

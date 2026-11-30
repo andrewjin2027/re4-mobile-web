@@ -124,6 +124,13 @@ interface Particle {
   life: number;
 }
 
+export interface ProjectedDropTag {
+  label: string;
+  x: number; // screen px
+  y: number; // screen px
+  color: string;
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
@@ -144,6 +151,7 @@ export interface HudSnapshot {
   canKick: boolean;
   interactPrompt: string | null;
   nearbyDropLabel: string | null;
+  visibleDrops: ProjectedDropTag[];
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;
@@ -779,6 +787,15 @@ export class GameEngine {
       if (targetId && this.save.weapons[targetId].owned) {
         this.equipWeapon(targetId);
       }
+    } else if (inp.weaponCycleDelta !== 0) {
+      const owned = (['handgun', 'shotgun', 'tmp', 'rifle', 'magnum'] as WeaponId[]).filter(
+        (id) => this.save.weapons[id].owned
+      );
+      if (owned.length > 1) {
+        const curIdx = owned.indexOf(this.save.equippedWeapon);
+        const nextIdx = (curIdx + inp.weaponCycleDelta + owned.length) % owned.length;
+        this.equipWeapon(owned[nextIdx]);
+      }
     }
 
     if (inp.herbJustPressed) this.useHerb();
@@ -1278,24 +1295,24 @@ export class GameEngine {
       this.score += basePts * Math.min(10, this.combo);
     }
 
-    // Queue loot to pop out AFTER the corpse hits the ground!
+    // Queue 100% guaranteed loot to pop out clearly once the corpse hits the ground!
     const pendingLoot: CorpseEntity['pendingLoot'] = [];
     const roll = Math.random();
     if (enemy.type === 'chainsaw' || enemy.type === 'garrador') {
-      pendingLoot.push({ type: 'treasure', amount: 2500, label: '染血红宝石 (2500 PTAS)', dx: 0, dz: 0 });
-      pendingLoot.push({ type: 'herb', amount: 1, label: '绿草药', dx: 0.7, dz: 0.2 });
-    } else if (roll < 0.45) {
-      const amt = 200 + Math.floor(Math.random() * 200);
-      pendingLoot.push({ type: 'pesetas', amount: amt, label: `${amt} PTAS`, dx: 0, dz: 0 });
-    } else if (roll < 0.75) {
+      pendingLoot.push({ type: 'treasure', amount: 2500, label: '💎 染血红宝石 (2500 PTAS)', dx: 0.4, dz: 0.2 });
+      pendingLoot.push({ type: 'herb', amount: 1, label: '🌿 绿草药', dx: -0.5, dz: 0.3 });
+    } else if (roll < 0.46) {
+      const amt = 250 + Math.floor(Math.random() * 250);
+      pendingLoot.push({ type: 'pesetas', amount: amt, label: `💰 ${amt} PTAS`, dx: 0.35, dz: 0.25 });
+    } else if (roll < 0.82) {
       const w = this.save.equippedWeapon;
-      const amt = Math.max(2, Math.round(WEAPONS[w].ammoDropAmount * 0.6));
-      pendingLoot.push({ type: `ammo_${w}` as PickupType, amount: amt, label: `弹药 x${amt}`, dx: 0, dz: 0 });
-    } else if (roll < 0.88) {
-      pendingLoot.push({ type: 'herb', amount: 1, label: '绿草药', dx: 0, dz: 0 });
+      const amt = Math.max(3, Math.round(WEAPONS[w].ammoDropAmount * 0.65));
+      pendingLoot.push({ type: `ammo_${w}` as PickupType, amount: amt, label: `🔫 弹药 x${amt}`, dx: 0.35, dz: 0.25 });
+    } else {
+      pendingLoot.push({ type: 'herb', amount: 1, label: '🌿 绿草药', dx: 0.35, dz: 0.25 });
     }
 
-    // Create persistent corpse + blood pool!
+    // Create corpse + blood pool: collapses -> drops loot -> melts away like classic RE4!
     const bloodPool = createBloodPoolMesh();
     bloodPool.position.set(enemy.x, enemy.y + 0.03, enemy.z);
     this.worldGroup.add(bloodPool);
@@ -1308,7 +1325,7 @@ export class GameEngine {
       z: enemy.z,
       fallDir: wasHeadshot || Math.random() < 0.7 ? -1 : 1,
       age: 0,
-      maxAge: 16,
+      maxAge: 3.8,
       lootSpawned: false,
       pendingLoot
     });
@@ -1319,36 +1336,40 @@ export class GameEngine {
       const c = this.corpses[i];
       c.age += dt;
 
-      // Collapse animation over first 0.55s
-      const fallT = Math.min(1, c.age / 0.55);
-      const eased = 1 - Math.pow(1 - fallT, 3); // cubic ease-out
+      // Collapse animation over first 0.5s
+      const fallT = Math.min(1, c.age / 0.5);
+      const eased = 1 - Math.pow(1 - fallT, 3);
 
       c.parts.body.rotation.x = c.fallDir * (Math.PI / 2) * eased;
       c.parts.body.rotation.z = 0.14 * eased;
       c.parts.body.position.y = 0.18 * eased;
-      // Splay limbs naturally as corpse falls
       c.parts.leftArm.rotation.set(-0.4 * eased, 0, 0.75 * eased);
       c.parts.rightArm.rotation.set(-0.5 * eased, 0, -0.75 * eased);
       c.parts.leftLeg.rotation.set(0.15 * eased, 0, 0.16 * eased);
       c.parts.rightLeg.rotation.set(-0.1 * eased, 0, -0.18 * eased);
 
       // Expand blood pool under fallen corpse
-      const poolScale = 0.2 + Math.min(1, c.age / 1.2) * 1.1;
+      const poolScale = 0.2 + Math.min(1, c.age / 0.9) * 1.15;
       c.bloodPool.scale.setScalar(poolScale);
 
-      // Pop loot from corpse once it hits the ground!
-      if (!c.lootSpawned && fallT >= 0.92) {
+      // Pop loot clearly from the corpse with a visible sparkle burst!
+      if (!c.lootSpawned && fallT >= 0.85) {
         c.lootSpawned = true;
+        this.spawnParticles(new THREE.Vector3(c.x, c.y + 0.5, c.z), 0xffd700, 8);
         for (const item of c.pendingLoot) {
-          this.spawnPickup(item.type, item.amount, c.x + item.dx, c.z + item.dz, c.y, item.label);
+          this.spawnPickup(item.type, item.amount, c.x + item.dx, c.z + item.dz, c.y, item.label, 5.4);
         }
       }
 
-      // Classic RE4 corpse dissolve into ground after 14s
-      if (c.age > c.maxAge - 2.0) {
-        const sinkT = (c.age - (c.maxAge - 2.0)) / 2.0;
-        c.parts.root.position.y = c.y - sinkT * 0.55;
+      // Classic RE4 corpse melt & dark ash dissolve after ~2.6s on the ground
+      if (c.age > c.maxAge - 1.2) {
+        const sinkT = (c.age - (c.maxAge - 1.2)) / 1.2;
+        c.parts.root.position.y = c.y - sinkT * 0.65;
+        c.parts.root.scale.setScalar(Math.max(0.05, 1 - sinkT * 0.45));
         (c.bloodPool.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.78 * (1 - sinkT));
+        if (Math.random() < 0.35) {
+          this.spawnParticles(new THREE.Vector3(c.x, c.y + 0.25, c.z), 0x1a1518, 1);
+        }
       }
 
       if (c.age >= c.maxAge) {
@@ -1563,7 +1584,15 @@ export class GameEngine {
     }
   }
 
-  private spawnPickup(type: PickupType, amount: number, x: number, z: number, groundY: number, label: string): void {
+  private spawnPickup(
+    type: PickupType,
+    amount: number,
+    x: number,
+    z: number,
+    groundY: number,
+    label: string,
+    initialVy = 3.6
+  ): void {
     const mesh = createPickupMesh(type);
     mesh.position.set(x, groundY + 0.35, z);
     this.worldGroup.add(mesh);
@@ -1575,7 +1604,7 @@ export class GameEngine {
       x,
       y: groundY + 0.35,
       z,
-      vy: 3.2,
+      vy: initialVy,
       mesh
     });
   }
@@ -1721,6 +1750,26 @@ export class GameEngine {
           : '探索西侧木屋阅读线索，前往北侧高台解开石碑机关'
         : '机关已解除！消灭所有残余感染者完成任务';
 
+    // Project nearby drops to 2D screen coordinates so player sees floating item tags right over them!
+    const visibleDrops: ProjectedDropTag[] = [];
+    const proj = new THREE.Vector3();
+    for (const p of this.pickups) {
+      const dist = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
+      if (dist > 20) continue;
+      proj.set(p.x, p.y + 1.45, p.z);
+      proj.project(this.camera);
+      if (proj.z >= 1 || proj.z < -1) continue;
+      const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+      if (sx < 20 || sx > window.innerWidth - 20 || sy < 20 || sy > window.innerHeight - 20) continue;
+      const color =
+        p.type === 'herb' ? '#4dff77' :
+        p.type.startsWith('ammo_') ? '#66b8ff' :
+        p.type === 'treasure' ? '#ff6ea8' :
+        '#ffd94a';
+      visibleDrops.push({ label: p.label, x: Math.round(sx), y: Math.round(sy), color });
+    }
+
     this.onHudUpdate({
       hp: Math.ceil(this.hp),
       maxHp: this.save.maxHealth,
@@ -1741,6 +1790,7 @@ export class GameEngine {
       canKick,
       interactPrompt,
       nearbyDropLabel,
+      visibleDrops,
       bossName: boss ? (boss.type === 'chainsaw' ? 'DR. SALVADOR (电锯男)' : 'GARRADOR (铁爪瞎子)') : null,
       bossHp: boss ? Math.max(0, Math.ceil(boss.hp)) : 0,
       bossMaxHp: boss ? boss.maxHp : 1,
