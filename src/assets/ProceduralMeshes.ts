@@ -570,69 +570,71 @@ export function createBarrelMesh(): THREE.Mesh {
 
 export function createPickupMesh(type: PickupType): THREE.Group {
   const g = new THREE.Group();
-  let color = 0xffd700;
-  if (type === 'herb') color = 0x36ff5c;
-  else if (type.startsWith('ammo_')) color = 0x4da6ff;
-  else if (type === 'time_bonus') color = 0xffb300;
-  else if (type === 'treasure') color = 0xff3b8d;
-  else if (type === 'key_item') color = 0x3bf0ff;
+  let color = 0xd4af37;
+  if (type === 'herb') color = 0x45b858;
+  else if (type.startsWith('ammo_')) color = 0x5c8fc4;
+  else if (type === 'time_bonus') color = 0xe09b24;
+  else if (type === 'treasure') color = 0xd94c7a;
+  else if (type === 'key_item') color = 0x4cc4d9;
 
-  // Bright RE4 vertical light pillar so drops are unmistakable
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.34, 3.0, 10, 1, true),
+  // Classic RE4 understated thin vertical glint needle (subtle, never distracting!)
+  const glintLine = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.025, 0.9, 6, 1, true),
     new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.22,
       side: THREE.DoubleSide,
       depthWrite: false
     })
   );
-  beam.position.y = 1.5;
-  g.add(beam);
+  glintLine.position.y = 0.52;
+  g.add(glintLine);
 
+  // Subtle ground shadow/tint ring
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.35, 0.56, 16),
-    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    new THREE.RingGeometry(0.16, 0.24, 12),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.22 })
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.06;
+  ring.position.y = 0.03;
   g.add(ring);
 
+  // Grounded realistic item scale resting naturally near the floor
   const itemGroup = new THREE.Group();
-  itemGroup.position.y = 0.72;
-  itemGroup.scale.setScalar(1.35);
+  itemGroup.position.y = 0.2;
+  itemGroup.scale.setScalar(0.92);
   if (type === 'herb') {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.16, 6), new THREE.MeshStandardMaterial({ color: 0x7d502f }));
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.09, 0.15, 6), new THREE.MeshStandardMaterial({ color: 0x6b4528, roughness: 0.9 }));
     itemGroup.add(pot);
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x36f056, emissive: 0x166624 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x389c48, emissive: 0x081f0c, roughness: 0.75 });
     for (let i = 0; i < 4; i++) {
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.36, 4), leafMat);
-      leaf.position.set(Math.cos((i * Math.PI) / 2) * 0.09, 0.18, Math.sin((i * Math.PI) / 2) * 0.09);
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.3, 4), leafMat);
+      leaf.position.set(Math.cos((i * Math.PI) / 2) * 0.08, 0.16, Math.sin((i * Math.PI) / 2) * 0.08);
       leaf.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.35;
       itemGroup.add(leaf);
     }
   } else if (type === 'pesetas') {
-    const coinMat = new THREE.MeshStandardMaterial({ color: 0xffe033, metalness: 0.85, roughness: 0.2, emissive: 0x6b5000 });
+    const coinMat = new THREE.MeshStandardMaterial({ color: 0xd9b43b, metalness: 0.78, roughness: 0.32, emissive: 0x1f1600 });
     for (let i = 0; i < 3; i++) {
-      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 10), coinMat);
-      coin.position.set(i * 0.04 - 0.04, i * 0.07, 0);
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.045, 10), coinMat);
+      coin.position.set(i * 0.035 - 0.035, i * 0.05, 0);
       itemGroup.add(coin);
     }
   } else if (type === 'treasure' || type === 'key_item') {
     const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.26, 0),
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.65, metalness: 0.4, roughness: 0.15 })
+      new THREE.OctahedronGeometry(0.2, 0),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, metalness: 0.5, roughness: 0.2 })
     );
     itemGroup.add(gem);
   } else {
     const box = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.28, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0x334b6b, emissive: 0x102038, roughness: 0.5 })
+      new THREE.BoxGeometry(0.34, 0.22, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x3b483e, roughness: 0.72 })
     );
     const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.44, 0.09, 0.29),
-      new THREE.MeshBasicMaterial({ color })
+      new THREE.BoxGeometry(0.35, 0.055, 0.23),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.5 })
     );
     itemGroup.add(box, stripe);
   }
@@ -790,5 +792,156 @@ export function createDeadTreeMesh(): THREE.Group {
   b2.position.set(-0.55, 3.3, -0.2);
   b2.rotation.z = 0.72;
   g.add(b1, b2);
+  return g;
+}
+
+/**
+ * Jagged low-poly canyon cliff boulder / castle rampart for organic winding paths
+ */
+export function createCliffRockMesh(scaleW = 4.5, scaleH = 5.2, isCastle = false): THREE.Group {
+  const g = new THREE.Group();
+  const mat = isCastle
+    ? new THREE.MeshStandardMaterial({ map: TEXTURES.stone, color: 0x8a8a96, roughness: 0.92 })
+    : new THREE.MeshStandardMaterial({ color: 0x574c40, roughness: 0.96, flatShading: true });
+
+  if (isCastle) {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(scaleW, scaleH, scaleW * 0.9), mat);
+    block.position.y = scaleH * 0.45;
+    block.castShadow = true;
+    block.receiveShadow = true;
+    g.add(block);
+  } else {
+    const main = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 0), mat);
+    main.scale.set(scaleW * 0.62, scaleH * 0.65, scaleW * 0.58);
+    main.position.y = scaleH * 0.42;
+    main.castShadow = true;
+    main.receiveShadow = true;
+
+    const shoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), mat);
+    shoulder.scale.set(scaleW * 0.48, scaleH * 0.4, scaleW * 0.48);
+    shoulder.position.set(scaleW * 0.3, scaleH * 0.22, 0.4);
+    g.add(main, shoulder);
+  }
+  return g;
+}
+
+export interface DoubleGateParts {
+  root: THREE.Group;
+  leftDoor: THREE.Group;
+  rightDoor: THREE.Group;
+}
+
+/**
+ * Iconic RE4 Iron/Wood Barred Double Gate spanning a canyon chokepoint
+ */
+export function createDoubleGateMesh(openingWidth = 5.6, height = 3.8): DoubleGateParts {
+  const root = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.92 });
+  const woodMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.88 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2e3138, metalness: 0.72, roughness: 0.38 });
+
+  const half = openingWidth / 2;
+  // Side stone pillars + overhead arch beam
+  for (const sx of [-1, 1]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, height + 0.8, 1.4), stoneMat);
+    pillar.position.set(sx * (half + 0.7), (height + 0.8) / 2, 0);
+    pillar.castShadow = true;
+    pillar.receiveShadow = true;
+    root.add(pillar);
+  }
+  const arch = new THREE.Mesh(new THREE.BoxGeometry(openingWidth + 3.0, 0.75, 1.5), stoneMat);
+  arch.position.set(0, height + 0.55, 0);
+  root.add(arch);
+
+  const buildDoorLeaf = (isLeft: boolean): THREE.Group => {
+    const pivot = new THREE.Group();
+    const leafW = half - 0.05;
+    pivot.position.set(isLeft ? -half : half, 0, 0);
+
+    const offsetX = isLeft ? leafW / 2 : -leafW / 2;
+    const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(leafW, height * 0.48, 0.18), woodMat);
+    lowerPanel.position.set(offsetX, height * 0.24, 0);
+    lowerPanel.castShadow = true;
+    pivot.add(lowerPanel);
+
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.14, 0.2), ironMat);
+    topRail.position.set(offsetX, height * 0.94, 0);
+    pivot.add(topRail);
+
+    // Vertical iron bars
+    for (let i = 1; i <= 4; i++) {
+      const bx = (isLeft ? 1 : -1) * ((i / 5) * leafW);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, height * 0.48, 6), ironMat);
+      bar.position.set(bx, height * 0.72, 0);
+      pivot.add(bar);
+    }
+    return pivot;
+  };
+
+  const leftDoor = buildDoorLeaf(true);
+  const rightDoor = buildDoorLeaf(false);
+  root.add(leftDoor, rightDoor);
+
+  return { root, leftDoor, rightDoor };
+}
+
+/**
+ * Shootable RE4 Brass Padlock & Chain hanging on a locked gate!
+ */
+export function createPadlockMesh(): THREE.Mesh {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xf2c438,
+    emissive: 0x453200,
+    metalness: 0.75,
+    roughness: 0.28
+  });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.22), mat);
+  const shackle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.14, 0.04, 6, 10, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0xc8d0d8, metalness: 0.85, roughness: 0.2 })
+  );
+  shackle.position.y = 0.22;
+  const chain = new THREE.Mesh(
+    new THREE.TorusGeometry(0.36, 0.045, 6, 12),
+    new THREE.MeshStandardMaterial({ color: 0x3b3f47, metalness: 0.7, roughness: 0.4 })
+  );
+  chain.rotation.y = 0.35;
+  body.add(shackle, chain);
+  return body;
+}
+
+/**
+ * Glowing Chapter Exit Archway at the end of the linear trail
+ */
+export function createExitArchMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.9 });
+  for (const sx of [-2.4, 2.4]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.4, 1.1), stoneMat);
+    col.position.set(sx, 2.2, 0);
+    g.add(col);
+  }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.9, 1.3), stoneMat);
+  top.position.set(0, 4.5, 0);
+  g.add(top);
+
+  const portal = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.7, 4.0),
+    new THREE.MeshBasicMaterial({
+      color: 0x6bf2a5,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  portal.position.set(0, 2.0, 0);
+  portal.name = 'exitPortal';
+  g.add(portal);
+
+  const lantern = new THREE.PointLight(0x6bf2a5, 1.8, 14);
+  lantern.position.set(0, 3.6, 0.8);
+  g.add(lantern);
+
   return g;
 }

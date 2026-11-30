@@ -31,6 +31,8 @@ export class UIManager {
     ammoRes?: HTMLElement;
     weaponTag?: HTMLElement;
     killsText?: HTMLElement;
+    zoneText?: HTMLElement;
+    progressBar?: HTMLElement;
     objectiveText?: HTMLElement;
     pesetasText?: HTMLElement;
     herbsBtn?: HTMLButtonElement;
@@ -307,9 +309,9 @@ export class UIManager {
           </div>
 
           <div class="controls-hint">
-            <strong>新特性指南：</strong><br>
-            • <strong>房屋探索 & 存档</strong>：西侧有两栋可进入的木屋，内含<strong>打字机存档点</strong>、<strong>解谜日志线索</strong>与宝藏木箱！<br>
-            • <strong>3D 高低地形</strong>：东侧有木质斜坡瞭望高台（居高临下狙击），北侧有石阶高台与<strong>三环纹章石碑机关</strong>。<br>
+            <strong>线性探索路线与操作指南：</strong><br>
+            • <strong>纵深推进关卡</strong>：沿蜿蜒峡谷一路向北探索（林间山径 → 峡谷木桥 → 村道木屋 → 射击<strong>黄色铜锁</strong>破开铁门 → 中央广场悬崖高台 → 石阶密码门 → 山顶决战与撤离拱门）！<br>
+            • <strong>房屋探索 & 存档</strong>：山径西侧猎人屋可<strong>打字机存档</strong>；过桥后村道西侧木屋藏有<strong>红宝石与解谜日志线索</strong>。<br>
             • <strong>PC 键鼠操作</strong>：WASD 移动 / Shift 冲刺 / 鼠标右键或 F 键双手激光瞄准 / 左键开火或挥刀 / 滚轮或 1~5 切枪 / R 换弹 / Q 快速转身180° / <strong>E 键</strong>体术回旋踢与场景交互。
           </div>
         </div>
@@ -500,7 +502,13 @@ export class UIManager {
         <div class="crosshair-dot"></div>
 
         <div class="hud-top-left">
-          <div class="hud-pill" id="hud-objective" style="border-left-color:#3bf0ff; max-width:340px;">🎯 探索木屋并解开石碑机关</div>
+          <div class="hud-pill" style="border-left-color:var(--re-gold); min-width:260px;">
+            <div id="hud-zone" style="font-size:12px; color:var(--re-gold); margin-bottom:4px;">📍 林间山径 · 推进 0%</div>
+            <div style="width:100%; height:4px; background:rgba(255,255,255,0.14); border-radius:2px; overflow:hidden;">
+              <div id="hud-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg, #d4af37, #6bf2a5); transition:width 0.2s ease;"></div>
+            </div>
+          </div>
+          <div class="hud-pill" id="hud-objective" style="border-left-color:#3bf0ff; max-width:360px;">🎯 沿山径向北推进</div>
           <div style="display:flex; gap:6px;">
             <div class="hud-pill" id="hud-kills">击杀: 0</div>
             <div class="hud-pill" id="hud-pesetas" style="border-left-color:var(--re-gold);">💰 ${this.save.pesetas} PTAS</div>
@@ -581,6 +589,8 @@ export class UIManager {
       ammoRes: this.root.querySelector('#hud-ammo-res') as HTMLElement,
       weaponTag: this.root.querySelector('#hud-weapon-tag') as HTMLElement,
       killsText: this.root.querySelector('#hud-kills') as HTMLElement,
+      zoneText: this.root.querySelector('#hud-zone') as HTMLElement,
+      progressBar: this.root.querySelector('#hud-progress-bar') as HTMLElement,
       objectiveText: this.root.querySelector('#hud-objective') as HTMLElement,
       pesetasText: this.root.querySelector('#hud-pesetas') as HTMLElement,
       herbsBtn: this.root.querySelector('#btn-hud-herb') as HTMLButtonElement,
@@ -716,9 +726,14 @@ export class UIManager {
     if (this.hudRefs.weaponTag) this.hudRefs.weaponTag.textContent = WEAPONS[h.weaponId].cnName;
     if (this.hudRefs.reloadTag) this.hudRefs.reloadTag.style.display = h.reloading ? 'block' : 'none';
 
+    if (this.hudRefs.zoneText && this.hudRefs.progressBar) {
+      this.hudRefs.zoneText.textContent = h.isMercenaries
+        ? `📍 ${h.zoneName} · 全图自由穿梭`
+        : `📍 当前区域：${h.zoneName} · 推进度 ${h.progressPercent}%`;
+      this.hudRefs.progressBar.style.width = h.isMercenaries ? '100%' : `${h.progressPercent}%`;
+    }
     if (this.hudRefs.objectiveText) {
-      const elev = h.elevationY > 1.0 ? ` [高台 +${h.elevationY.toFixed(1)}m]` : '';
-      this.hudRefs.objectiveText.textContent = `🎯 ${h.objectiveText}${elev}`;
+      this.hudRefs.objectiveText.textContent = `🎯 ${h.objectiveText}`;
     }
     if (this.hudRefs.killsText) {
       this.hudRefs.killsText.textContent = h.isMercenaries
@@ -736,15 +751,14 @@ export class UIManager {
     }
 
     if (this.hudRefs.dropTag) {
-      this.hudRefs.dropTag.style.display = h.nearbyDropLabel ? 'block' : 'none';
-      if (h.nearbyDropLabel) this.hudRefs.dropTag.textContent = `✨ 附近掉落物：${h.nearbyDropLabel}`;
+      this.hudRefs.dropTag.style.display = 'none';
     }
 
     if (this.hudRefs.dropLabels) {
       this.hudRefs.dropLabels.innerHTML = h.visibleDrops
         .map(
           (d) =>
-            `<div style="position:absolute; left:${d.x}px; top:${d.y}px; transform:translate(-50%,-100%); background:rgba(8,10,14,0.82); border:1px solid ${d.color}; color:${d.color}; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:800; white-space:nowrap; box-shadow:0 2px 10px rgba(0,0,0,0.65);">${d.label}</div>`
+            `<div style="position:absolute; left:${d.x}px; top:${d.y}px; transform:translate(-50%,-100%); background:rgba(12,12,15,0.68); border:1px solid rgba(255,255,255,0.18); color:${d.color}; padding:2px 7px; border-radius:3px; font-size:11px; font-weight:600; white-space:nowrap;">${d.label}</div>`
         )
         .join('');
     }

@@ -214,207 +214,210 @@ export const STAGES: StageConfig[] = [
   {
     id: 1,
     key: 'stage_1',
-    title: 'CHAPTER 1-1: VILLAGE OUTSKIRTS',
-    cnTitle: '第一章：迷雾村口',
-    subtitle: '探索木屋寻找线索与【教堂纹章】，解开石碑机关开启北侧铁门',
-    objectiveSummary: '探索木屋获取线索 → 解开石碑机关 → 击败残余感染者',
+    title: 'CHAPTER 1-1: MOUNTAIN TRAIL & VILLAGE',
+    cnTitle: '第一章：林间山径与迷雾村口',
+    subtitle: '沿蜿蜒山径深入村庄：林间哨卡 → 峡谷木桥 → 村道挂锁铁门 → 山顶祭坛撤离门',
+    objectiveSummary: '沿山路向北推进，击碎铁门挂锁、搜查木屋线索并开启山顶圣殿门',
     fogColor: 0x2a2722,
     skyColor: 0x1b1916,
     groundColor: 0x453b2e,
     ambientIntensity: 0.68,
-    targetKills: 10,
-    playerStart: [0, 0, 20],
-    arenaRadius: 34,
+    targetKills: 12,
+    playerStart: [-2, 0, 41],
+    arenaRadius: 60,
     propSeed: 101,
     keyItemName: '生锈的村庄钥匙',
     codecIntro: [
       {
         speaker: '英格丽·哈妮根',
         role: '白宫通讯官 (CODEC)',
-        text: '里昂，收到吗？目击情报显示总统女儿阿什莉就在前方的偏远村庄。'
+        text: '里昂，顺着这条林间峡谷山路一直向北推进，穿过木桥就能进入村庄核心区。'
       },
       {
         speaker: '里昂·S·肯尼迪',
         role: '特工',
-        text: '收到。这里的村民不太对劲……而且通往广场的大门被古老的石碑机关锁住了。我先搜查周围的木屋。'
+        text: '明白。路边有猎人安全屋可以存档，如果遇到上锁的铁栅门，直接开枪或用刀击碎黄色挂锁就能继续前进。'
       }
     ],
     loreNote: {
       title: '【泛黄的村长日志】',
       lines: [
-        '“外乡人越来越多，村长下令封锁通往教堂的北门。”',
-        '“只有虔诚的教徒才知道石碑的三重纹章顺序：先见【乌鸦】，次拜【圆月】，终献【圣杯】。”',
-        '“另外，安全屋里的打字机还有色带，可以在那里记录行程……”'
+        '“村道北头的铁栅门被挂上了铜锁，以防外乡人闯入中央广场。”',
+        '“而广场尽头通往山顶圣殿的石门，必须按顺序旋转三重纹章：先见【乌鸦】，次拜【圆月】，终献【圣杯】。”'
       ]
     },
     puzzle: {
-      title: '村口石碑纹章机关',
-      hint: '提示：查阅木屋内的《村长日志》，按正确顺序旋转三枚纹章。',
+      title: '山顶石门纹章机关',
+      hint: '查阅村道木屋内的《村长日志》，按正确顺序旋转三枚纹章开启石门。',
       symbols: ['🦅 乌鸦', '🌙 圆月', '🏆 圣杯', '🔥 烈火'],
       solution: [0, 1, 2],
-      rewardText: '咔哒一声！石碑机关解开，北侧大门的封印已解除，并获得 600 PTAS！'
+      rewardText: '轰隆——山顶圣殿大门缓缓敞开！消灭前方守卫并踏入撤离拱门！'
     },
     waves: [
-      { delay: 1.5, enemies: [{ type: 'ganado', count: 4 }] },
-      { delay: 14, enemies: [{ type: 'ganado', count: 3 }] },
-      { delay: 26, enemies: [{ type: 'ganado', count: 3 }] }
+      { delay: 0, enemies: [{ type: 'ganado', count: 2 }] },
+      { delay: 1, enemies: [{ type: 'ganado', count: 3 }] },
+      { delay: 2, enemies: [{ type: 'ganado', count: 4 }] },
+      { delay: 3, enemies: [{ type: 'ganado', count: 3 }] }
     ]
   },
   {
     id: 2,
     key: 'stage_2',
-    title: 'CHAPTER 1-2: VILLAGE SQUARE',
-    cnTitle: '第二章：村庄广场（电锯危机）',
-    subtitle: '登上木屋高台周旋，解开钟楼密码并击败电锯男 Dr. Salvador',
-    objectiveSummary: '解开钟楼祭坛机关 + 击杀电锯男 Dr. Salvador',
+    title: 'CHAPTER 1-2: CANYON & VILLAGE SQUARE',
+    cnTitle: '第二章：峡谷村道与电锯危机',
+    subtitle: '突破峡谷封锁线深入中央广场，迎战山顶守卫电锯男 Dr. Salvador！',
+    objectiveSummary: '突破村道挂锁铁门 → 搜寻钟楼密码 → 击败山顶电锯男并撤离',
     fogColor: 0x33241b,
     skyColor: 0x20150f,
     groundColor: 0x47382b,
     ambientIntensity: 0.65,
-    targetKills: 12,
+    targetKills: 14,
     bossType: 'chainsaw',
     bossName: 'DR. SALVADOR (电锯男)',
-    playerStart: [0, 0, 21],
-    arenaRadius: 35,
+    playerStart: [-2, 0, 41],
+    arenaRadius: 60,
     propSeed: 202,
     keyItemName: '教堂徽章',
     codecIntro: [
       {
         speaker: '里昂·S·肯尼迪',
         role: '特工',
-        text: '听见电锯的声音了……广场上全是狂暴的村民！如果能抢占高台或者引爆红油桶，胜算会大得多。'
+        text: '峡谷深处传来电锯的轰鸣……必须一路杀穿村道和广场，从北侧山顶拱门突围！'
       },
       {
         speaker: '英格丽·哈妮根',
         role: '白宫通讯官 (CODEC)',
-        text: '小心那个戴麻袋的家伙，别让他近身！试着解开广场的钟楼机关敲响警钟！'
+        text: '善用广场东侧的悬崖高台和沿途红油桶，千万别在狭窄路段被电锯逼入死角！'
       }
     ],
     loreNote: {
       title: '【教堂敲钟人的便条】',
       lines: [
-        '“电锯疯子把广场堵死了！只要敲响教堂大钟，村民就会像着魔一样停止攻击。”',
-        '“钟楼锁的密码是：烈火焚村（🔥），圣钟长鸣（🔔），双月降临（🌙）。”'
+        '“戴麻袋的电锯疯子守在北面的圣殿高台上！”',
+        '“开启高台石门的铜环密码是：烈火焚村（🔥），圣钟长鸣（🔔），双月降临（🌙）。”'
       ]
     },
     puzzle: {
-      title: '钟楼警钟启动锁',
-      hint: '根据《敲钟人的便条》调整三枚铜环，启动广场警钟。',
+      title: '钟楼高台石门锁',
+      hint: '根据村道木屋内的《敲钟人便条》调整三枚铜环。',
       symbols: ['🔥 烈火', '🔔 圣钟', '🌙 圆月', '⚔️ 铁剑'],
       solution: [0, 1, 2],
-      rewardText: '铛——！教堂大钟轰然鸣响！获得 800 PTAS 与补给！'
+      rewardText: '石门洞开！小心迎面冲来的电锯狂魔！'
     },
     waves: [
-      { delay: 1.0, enemies: [{ type: 'ganado', count: 4 }] },
-      { delay: 12, enemies: [{ type: 'ganado', count: 4 }] },
-      { delay: 22, enemies: [{ type: 'chainsaw', count: 1 }, { type: 'ganado', count: 3 }] }
+      { delay: 0, enemies: [{ type: 'ganado', count: 3 }] },
+      { delay: 1, enemies: [{ type: 'ganado', count: 4 }] },
+      { delay: 2, enemies: [{ type: 'ganado', count: 4 }] },
+      { delay: 3, enemies: [{ type: 'chainsaw', count: 1 }, { type: 'ganado', count: 3 }] }
     ]
   },
   {
     id: 3,
     key: 'stage_3',
-    title: 'CHAPTER 2-1: NIGHTMARE FARM',
-    cnTitle: '第三章：夜幕农场',
-    subtitle: '深入迷雾夜幕下的农场与木屋，破译光明教团祭坛并击退邪教徒',
-    objectiveSummary: '探索高台与木屋 → 破译教团祭坛 → 清除邪教徒',
+    title: 'CHAPTER 2-1: NIGHTMARE RAVINE',
+    cnTitle: '第三章：夜幕峡谷与异教农场',
+    subtitle: '在夜色中穿越吊桥与农舍街道，破译教团石门，杀向古堡外围！',
+    objectiveSummary: '沿夜幕山道向北推进 → 破译教团祭坛 → 突入撤离拱门',
     fogColor: 0x121724,
     skyColor: 0x090c14,
     groundColor: 0x2e2c27,
-    ambientIntensity: 0.52,
-    targetKills: 14,
-    playerStart: [0, 0, 21],
-    arenaRadius: 35,
+    ambientIntensity: 0.56,
+    targetKills: 16,
+    playerStart: [-2, 0, 41],
+    arenaRadius: 60,
     propSeed: 303,
     keyItemName: '光明教团圣印',
     codecIntro: [
       {
         speaker: '路易斯·塞拉',
         role: '神秘研究员',
-        text: '嘿，美国警察，天黑之后这些家伙更危险了——光明教团的邪教徒已经渗透了农场。'
+        text: '穿过前面那座峡谷木桥就是光明教团控制的夜幕农场了，小心手持钉头锤的黑袍教徒！'
       },
       {
         speaker: '里昂·S·肯尼迪',
         role: '特工',
-        text: '看来想前往古堡，必须先破译这里的教团石碑。'
+        text: '收到，一路向北杀过去。'
       }
     ],
     loreNote: {
       title: '【光明教团密文】',
       lines: [
-        '“献给伟大的萨德勒教主：唯有遵循寄生虫的演化之序，方能踏入古堡。”',
+        '“献给伟大的萨德勒教主：唯有遵循寄生虫的演化之序，方能打开北境石门。”',
         '“顺序：虫卵（👁️）→ 血祭（🩸）→ 王冠（👑）。”'
       ]
     },
     puzzle: {
-      title: '光明教团祭坛密码',
-      hint: '查阅农场木屋内的《教团密文》，按演化顺序排列石盘。',
+      title: '光明教团石门密码',
+      hint: '查阅村道木屋内的《教团密文》，按演化顺序排列石盘。',
       symbols: ['👁️ 虫卵', '🩸 血祭', '👑 王冠', '💀 骷髅'],
       solution: [0, 1, 2],
-      rewardText: '祭坛发出幽紫光芒，通往古堡的暗门开启！获得 1000 PTAS！'
+      rewardText: '祭坛发出幽紫光芒，通往古堡的高台大门已开启！'
     },
     waves: [
-      { delay: 1.0, enemies: [{ type: 'ganado', count: 3 }, { type: 'zealot', count: 2 }] },
-      { delay: 12, enemies: [{ type: 'zealot', count: 4 }] },
-      { delay: 24, enemies: [{ type: 'chainsaw', count: 1 }, { type: 'zealot', count: 4 }] }
+      { delay: 0, enemies: [{ type: 'ganado', count: 2 }, { type: 'zealot', count: 1 }] },
+      { delay: 1, enemies: [{ type: 'zealot', count: 4 }] },
+      { delay: 2, enemies: [{ type: 'zealot', count: 5 }] },
+      { delay: 3, enemies: [{ type: 'chainsaw', count: 1 }, { type: 'zealot', count: 4 }] }
     ]
   },
   {
     id: 4,
     key: 'stage_4',
-    title: 'CHAPTER 3-1: CASTLE COURTYARD',
-    cnTitle: '第四章：古堡中庭（铁爪瞎子）',
-    subtitle: '瞄准铁爪瞎子 Garrador 背部寄生虫弱点，解开中庭铁闸机关！',
-    objectiveSummary: '解开中庭铁闸机关 + 击败铁爪瞎子 Garrador',
+    title: 'CHAPTER 3-1: CASTLE APPROACH & GARRADOR',
+    cnTitle: '第四章：古堡长廊与铁爪瞎子',
+    subtitle: '沿古堡外围石桥与回廊层层推进，在内廷高台决战铁爪瞎子 Garrador！',
+    objectiveSummary: '突破外庭挂锁铁门 → 开启内廷机关门 → 击败铁爪瞎子并踏入终点门',
     fogColor: 0x1c1321,
     skyColor: 0x0f0a12,
     groundColor: 0x35313b,
-    ambientIntensity: 0.6,
-    targetKills: 14,
+    ambientIntensity: 0.62,
+    targetKills: 16,
     bossType: 'garrador',
     bossName: 'GARRADOR (铁爪瞎子)',
-    playerStart: [0, 0, 22],
-    arenaRadius: 36,
+    playerStart: [-2, 0, 41],
+    arenaRadius: 60,
     propSeed: 404,
     keyItemName: '白金圣杯',
     codecIntro: [
       {
         speaker: '雷蒙·萨拉扎',
         role: '古堡城主',
-        text: '欢迎来到我的古堡，肯尼迪先生！我为你准备了最忠实的铁爪宠物——它虽然双目失明，但听觉极其敏锐。'
+        text: '欢迎踏上古堡的朝圣长廊，肯尼迪先生！看看你能不能活着走到尽头的内廷大门！'
       },
       {
         speaker: '里昂·S·肯尼迪',
         role: '特工',
-        text: '它背后暴露着发光的寄生虫！绕到它身后或者登上高台攻击它的弱点！'
+        text: 'Garrador 背部暴露着发光寄生虫弱点，决战时绕到它身后开火！'
       }
     ],
     loreNote: {
       title: '【古堡狱卒的手记】',
       lines: [
         '“Garrador 正面覆盖重甲，唯有它背部突出的红色寄生虫是致命弱点。”',
-        '“中庭铁闸的紧急开启纹章为：白金圣杯（🏆）→ 铁爪印（⚔️）→ 城主王冠（👑）。”'
+        '“内廷大门的开启纹章为：白金圣杯（🏆）→ 铁爪印（⚔️）→ 城主王冠（👑）。”'
       ]
     },
     puzzle: {
-      title: '古堡中庭铁闸机关',
-      hint: '按照《狱卒手记》中的顺序旋转纹章以升起铁闸。',
+      title: '古堡内廷铁闸机关',
+      hint: '按照《狱卒手记》中的顺序旋转纹章以开启内廷大门。',
       symbols: ['🏆 圣杯', '⚔️ 铁爪', '👑 王冠', '🔥 烈火'],
       solution: [0, 1, 2],
-      rewardText: '轰隆隆——中庭铁闸已升起！获得 1500 PTAS！'
+      rewardText: '轰隆隆——古堡内廷大门已敞开，铁爪瞎子冲出来了！'
     },
     waves: [
-      { delay: 1.0, enemies: [{ type: 'zealot', count: 4 }] },
-      { delay: 12, enemies: [{ type: 'zealot', count: 5 }] },
-      { delay: 22, enemies: [{ type: 'garrador', count: 1 }, { type: 'zealot', count: 4 }] }
+      { delay: 0, enemies: [{ type: 'zealot', count: 3 }] },
+      { delay: 1, enemies: [{ type: 'zealot', count: 4 }] },
+      { delay: 2, enemies: [{ type: 'zealot', count: 5 }] },
+      { delay: 3, enemies: [{ type: 'garrador', count: 1 }, { type: 'zealot', count: 3 }] }
     ]
   },
   {
     id: 5,
     key: 'mercenaries',
     title: 'THE MERCENARIES',
-    cnTitle: '佣兵模式：极限生存',
-    subtitle: '2分钟内利用高台、油桶与连击获取高分，拾取时间沙漏延长时间！',
-    objectiveSummary: '在倒计时结束前尽可能连续击杀敌人，冲击 S 评价！',
+    cnTitle: '佣兵模式：全图极限生存',
+    subtitle: '全区域大门敞开！穿梭于峡谷吊桥、村道、悬崖高台与山顶圣殿，拾取沙漏冲击高分！',
+    objectiveSummary: '在倒计时结束前穿梭全图连续击杀敌人，冲击 S 评价！',
     isMercenaries: true,
     timeLimit: 120,
     fogColor: 0x291515,
@@ -422,14 +425,14 @@ export const STAGES: StageConfig[] = [
     groundColor: 0x3b2f2c,
     ambientIntensity: 0.68,
     targetKills: 999,
-    playerStart: [0, 0, 18],
-    arenaRadius: 35,
+    playerStart: [2, 1.6, -34],
+    arenaRadius: 60,
     propSeed: 505,
     codecIntro: [
       {
         speaker: '佣兵模式简报',
         role: 'THE MERCENARIES',
-        text: '在 120 秒内连续击杀敌人维持连击倍率（Combo），拾取发光沙漏可增加 +30 秒！'
+        text: '全图四大区域已全部贯通！利用峡谷桥、广场油桶和悬崖高台维持连击（Combo），拾取沙漏 +30 秒！'
       }
     ],
     waves: [{ delay: 0.5, enemies: [{ type: 'ganado', count: 6 }] }]
