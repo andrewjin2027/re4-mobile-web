@@ -21,7 +21,8 @@ const engine = new GameEngine(canvas, input, sound, saveData, {
   onOpenTypewriter: () => ui?.showTypewriter(),
   onOpenLore: (stage) => ui?.showLore(stage),
   onOpenPuzzle: (stage) => ui?.showPuzzle(stage),
-  onOpenCodec: (stage) => ui?.showCodec(stage)
+  onOpenCodec: (stage) => ui?.showCodec(stage),
+  onOpenInventory: (pending, onPlaced) => ui?.showAttacheCase(pending, onPlaced)
 });
 
 ui = new UIManager(uiRoot, saveData, engine, input, sound);

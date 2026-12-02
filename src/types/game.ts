@@ -10,9 +10,35 @@ export type PickupType =
   | 'ammo_tmp'
   | 'ammo_magnum'
   | 'herb'
+  | 'red_herb'
   | 'time_bonus'
   | 'treasure'
   | 'key_item';
+
+export type CaseItemKind =
+  | 'weapon_handgun'
+  | 'weapon_shotgun'
+  | 'weapon_tmp'
+  | 'weapon_rifle'
+  | 'weapon_magnum'
+  | 'ammo_handgun'
+  | 'ammo_shotgun'
+  | 'ammo_tmp'
+  | 'ammo_rifle'
+  | 'ammo_magnum'
+  | 'herb_green'
+  | 'herb_red'
+  | 'herb_mixed'
+  | 'spray';
+
+export interface CaseItem {
+  uid: string;
+  kind: CaseItemKind;
+  col: number;
+  row: number;
+  rotated: boolean; // false = baseW x baseH, true = baseH x baseW
+  quantity: number; // stack count for ammo, 1 for weapons/herbs
+}
 
 export interface CodecLine {
   speaker: string;
@@ -70,6 +96,9 @@ export interface SaveData {
   unlockedStage: number;
   equippedWeapon: WeaponId;
   weapons: Record<WeaponId, WeaponState>;
+  caseCols: number;
+  caseRows: number;
+  caseItems: CaseItem[];
   mercenariesBestScore: number;
   bestRanks: Record<string, string>;
   lastSaveTime?: string;

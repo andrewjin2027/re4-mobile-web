@@ -13,6 +13,7 @@ export interface InputState {
   herbJustPressed: boolean;
   turn180JustPressed: boolean;
   pauseJustPressed: boolean;
+  inventoryJustPressed: boolean;
   weaponSlotPressed: number | null; // 1..5
   weaponCycleDelta: number; // -1 or +1 from mouse wheel
 }
@@ -28,6 +29,7 @@ export class InputManager {
   private herbQueued = false;
   private turn180Queued = false;
   private pauseQueued = false;
+  private inventoryQueued = false;
   private weaponSlotQueued: number | null = null;
   private weaponCycleQueued = 0;
 
@@ -73,12 +75,16 @@ export class InputManager {
     window.addEventListener('keydown', (e) => {
       if (!this.active) return;
       const code = e.code;
+      if (code === 'Tab') {
+        e.preventDefault();
+      }
       if (!this.keys.has(code)) {
         if (code === 'KeyR') this.reloadQueued = true;
         if (code === 'KeyV' || code === 'Space') this.meleeQueued = true;
         if (code === 'KeyE') this.actionQueued = true;
         if (code === 'KeyH') this.herbQueued = true;
         if (code === 'KeyQ') this.turn180Queued = true;
+        if (code === 'Tab' || code === 'KeyI' || code === 'KeyB') this.inventoryQueued = true;
         if (code === 'Escape' || code === 'KeyP') this.pauseQueued = true;
         if (code >= 'Digit1' && code <= 'Digit5') {
           this.weaponSlotQueued = Number(code.replace('Digit', ''));
@@ -200,6 +206,7 @@ export class InputManager {
       herbJustPressed: this.herbQueued,
       turn180JustPressed: this.turn180Queued,
       pauseJustPressed: this.pauseQueued,
+      inventoryJustPressed: this.inventoryQueued,
       weaponSlotPressed: this.weaponSlotQueued,
       weaponCycleDelta: this.weaponCycleQueued
     };
@@ -213,6 +220,7 @@ export class InputManager {
     this.herbQueued = false;
     this.turn180Queued = false;
     this.pauseQueued = false;
+    this.inventoryQueued = false;
     this.weaponSlotQueued = null;
     this.weaponCycleQueued = 0;
 

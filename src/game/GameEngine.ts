@@ -27,6 +27,14 @@ import { DeathStyle, animateCorpse, animateEnemy, animateLeon } from './Characte
 import { SoundEngine } from '../audio/SoundEngine';
 import { InputManager } from '../core/InputManager';
 import {
+  consumeAmmoFromCase,
+  consumeQuickHealFromCase,
+  pickupTypeToCaseKind,
+  syncSaveFromCase,
+  tryAddItemToCase
+} from '../core/InventorySystem';
+import {
+  CaseItem,
   EnemyType,
   PickupType,
   SaveData,
@@ -215,6 +223,7 @@ export class GameEngine {
   private meleeTimer = 0;
   private meleeCombo = 0;
   private kickTimer = 0;
+  private pickupTimer = 0;
   private muzzleFlashTimer = 0;
   private hurtFlashTimer = 0;
   private cameraShake = 0;
@@ -273,6 +282,7 @@ export class GameEngine {
   private onOpenLore: (stage: StageConfig) => void;
   private onOpenPuzzle: (stage: StageConfig) => void;
   private onOpenCodec: (stage: StageConfig) => void;
+  private onOpenInventory: (pendingItem?: CaseItem, onPlaced?: () => void) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -287,6 +297,7 @@ export class GameEngine {
       onOpenLore: (stage: StageConfig) => void;
       onOpenPuzzle: (stage: StageConfig) => void;
       onOpenCodec: (stage: StageConfig) => void;
+      onOpenInventory: (pendingItem?: CaseItem, onPlaced?: () => void) => void;
     }
   ) {
     this.input = input;
@@ -299,6 +310,7 @@ export class GameEngine {
     this.onOpenLore = callbacks.onOpenLore;
     this.onOpenPuzzle = callbacks.onOpenPuzzle;
     this.onOpenCodec = callbacks.onOpenCodec;
+    this.onOpenInventory = callbacks.onOpenInventory;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
@@ -331,7 +343,23 @@ export class GameEngine {
 
   public syncSave(save: SaveData): void {
     this.save = save;
+    syncSaveFromCase(this.save);
     equipLeonWeaponMesh(this.leon, this.save.equippedWeapon);
+  }
+
+  public applyCaseHeal(healAmount: number, maxHpBonus: number, itemName: string): boolean {
+    if (this.hp >= this.save.maxHealth && maxHpBonus <= 0) return false;
+    if (maxHpBonus > 0) {
+      this.save.maxHealth += maxHpBonus;
+    }
+    this.hp = Math.min(this.save.maxHealth, this.hp + healAmount);
+    this.sound.playHeal();
+    this.pushFeed(
+      maxHpBonus > 0
+        ? `🧪 使用 ${itemName}：体力全满，上限永久 +${maxHpBonus}！`
+        : `🌿 使用 ${itemName}：体力恢复`
+    );
+    return true;
   }
 
   public getCurrentStage(): StageConfig | null {
@@ -457,8 +485,9 @@ export class GameEngine {
       { z: -92, cx: 0, hw: 5.2 },
       { z: -76, cx: 1, hw: 11.5 },
       { z: -61, cx: 0, hw: 4.4 },
-      { z: -52, cx: 0, hw: 6.2 },
-      { z: -38, cx: 3, hw: 14.5 },
+      { z: -52, cx: 0, hw: 6.5 },
+      { z: -45, cx: 3, hw: 15.2 },
+      { z: -29, cx: 2.5, hw: 14.5 },
       { z: -22, cx: -2, hw: 4.4 },
       { z: -8, cx: -5, hw: 13.0 },
       { z: 6, cx: 3, hw: 3.5 },
@@ -501,10 +530,10 @@ export class GameEngine {
       return 1.6 + THREE.MathUtils.clamp((-52 - z) / 8.0, 0, 1) * 1.6;
     }
     if (z < 6) {
-      // East cliffside watchtower & ramp in Zone 3 Plaza
-      if (x >= 10.0 && x <= 16.8 && z >= -44.5 && z <= -35.0) return 3.8;
-      if (x >= 10.0 && x <= 15.0 && z > -35.0 && z <= -27.0) {
-        return 1.6 + THREE.MathUtils.clamp((-27.0 - z) / 8.0, 0, 1) * 2.2;
+      // East cliffside watchtower deck (x: 10..16.5, z: -44.5..-34.5) & west-facing plaza ramp (x: 3.5..10.0, z: -41.0..-36.2)!
+      if (x >= 10.0 && x <= 16.8 && z >= -44.5 && z <= -34.5) return 3.8;
+      if (x >= 3.5 && x < 10.0 && z >= -41.0 && z <= -36.2) {
+        return 1.6 + THREE.MathUtils.clamp((x - 3.5) / 6.5, 0, 1) * 2.2;
       }
       // Chief's cabin wood floor in Zone 2 Street
       if (x >= -16.1 && x <= -8.9 && z >= -11.2 && z <= -4.8) return 1.76;
@@ -520,7 +549,7 @@ export class GameEngine {
 
   private isOnWoodSurface(x: number, z: number): boolean {
     if (z >= 6 && z <= 16) return true; // Ravine wooden bridge
-    if (x >= 10.0 && x <= 16.8 && z >= -44.5 && z <= -27.0) return true; // Watchtower
+    if (x >= 3.5 && x <= 16.8 && z >= -44.5 && z <= -34.5) return true; // Watchtower & ramp
     if (x >= -16.1 && x <= -8.9 && z >= -11.2 && z <= -4.8) return true;
     if (x >= -17.1 && x <= -9.9 && z >= 24.8 && z <= 31.2) return true;
     return false;
@@ -611,18 +640,19 @@ export class GameEngine {
     midDeck.receiveShadow = true;
     this.worldGroup.add(midDeck);
 
-    // EAST CLIFF WATCHTOWER IN ZONE 3 PLAZA (x: 10..16.5, z: -44..-35, top at y = 3.8m)
-    const watchDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 9.5), plankMat);
-    watchDeck.position.set(13.4, 2.7, -39.75);
+    // EAST CLIFF WATCHTOWER IN ZONE 3 PLAZA (x: 10..16.5, z: -44.5..-34.5, top at y = 3.8m)
+    // With wide wooden ramp extending WESTWARD directly into the open Plaza (x: 3.5 -> 10.0, z: -40.8..-36.4)!
+    const watchDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 10.0), plankMat);
+    watchDeck.position.set(13.4, 2.7, -39.5);
     watchDeck.castShadow = true;
     watchDeck.receiveShadow = true;
     this.worldGroup.add(watchDeck);
 
-    const wRampLen = Math.hypot(8.0, 2.2);
-    const wRampPitch = Math.atan2(2.2, 8.0);
-    const watchRamp = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.24, wRampLen), plankMat);
-    watchRamp.position.set(12.2, 2.66, -31.0);
-    watchRamp.rotation.x = wRampPitch;
+    const wRampLen = Math.hypot(6.5, 2.2);
+    const wRampAngle = Math.atan2(2.2, 6.5);
+    const watchRamp = new THREE.Mesh(new THREE.BoxGeometry(wRampLen, 0.24, 4.4), plankMat);
+    watchRamp.position.set(6.75, 2.64, -38.6);
+    watchRamp.rotation.z = wRampAngle;
     watchRamp.castShadow = true;
     watchRamp.receiveShadow = true;
     this.worldGroup.add(watchRamp);
@@ -790,7 +820,7 @@ export class GameEngine {
       [0.2, 16.5],
       [5.8, 5.5],
       [-5.2, -19.5],
-      [6.5, -36],
+      [3.2, -35.6],
       [-3.8, -52.5],
       [4.2, -74],
       [-3.2, -87]
@@ -889,7 +919,7 @@ export class GameEngine {
     this.boxColliders.push({ minX: cx + 1.1, maxX: cx + hw, minZ: cz + hd - t, maxZ: cz + hd });
   }
 
-  private isBlocked(x: number, z: number, radius: number, currentY: number): boolean {
+  private isBlocked(x: number, z: number, radius: number, prevGroundY: number): boolean {
     if (!this.stage) return false;
     if (z > 45.8 || z < -90.5) return true;
 
@@ -909,8 +939,9 @@ export class GameEngine {
         return true;
       }
     }
+    // Compare instantaneous terrain height delta so smooth ramps/stairs never snag, while sheer ledges block!
     const nextY = this.getGroundHeight(x, z);
-    if (nextY - currentY > 0.78) return true;
+    if (nextY - prevGroundY > 0.65) return true;
     return false;
   }
 
@@ -945,6 +976,11 @@ export class GameEngine {
       this.onPauseRequest();
       return;
     }
+    if (inp.inventoryJustPressed) {
+      this.setPaused(true);
+      this.onOpenInventory();
+      return;
+    }
 
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
@@ -965,6 +1001,7 @@ export class GameEngine {
     if (this.pumpTimer > 0) this.pumpTimer -= dt;
     if (this.meleeTimer > 0) this.meleeTimer -= dt;
     if (this.kickTimer > 0) this.kickTimer -= dt;
+    if (this.pickupTimer > 0) this.pickupTimer -= dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.hurtFlashTimer > 0) this.hurtFlashTimer -= dt;
     if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 2.5);
@@ -1005,9 +1042,10 @@ export class GameEngine {
       if (this.reloadTimer <= 0) {
         const cap = getWeaponCapacity(wId, wState);
         const needed = cap - wState.mag;
-        const take = Math.min(needed, wState.reserve);
-        wState.mag += take;
-        wState.reserve -= take;
+        if (needed > 0) {
+          const taken = consumeAmmoFromCase(this.save, wId, needed);
+          wState.mag += taken;
+        }
       }
     } else if (inp.reloadJustPressed && wState.mag < getWeaponCapacity(wId, wState) && wState.reserve > 0) {
       this.startReload();
@@ -1015,6 +1053,7 @@ export class GameEngine {
 
     const staggeredNear = this.findNearestStaggeredEnemy(3.1);
     const nearInteract = this.findNearestInteractable();
+    const nearPickup = this.findNearestPickup(2.15);
 
     if (inp.actionJustPressed) {
       if (staggeredNear && this.kickTimer <= 0) {
@@ -1022,6 +1061,9 @@ export class GameEngine {
       } else if (nearInteract) {
         this.triggerInteractable(nearInteract);
         return;
+      } else if (nearPickup) {
+        this.pickupGroundItem(nearPickup);
+        if (this.paused) return;
       }
     }
 
@@ -1077,7 +1119,8 @@ export class GameEngine {
       meleeTimer: this.meleeTimer,
       meleeCombo: this.meleeCombo,
       kickTimer: this.kickTimer,
-      hurtTimer: this.hurtFlashTimer
+      hurtTimer: this.hurtFlashTimer,
+      pickupTimer: this.pickupTimer
     });
 
     // Update world matrices BEFORE laser raycast so muzzleTip world position is 100% exact!
@@ -1145,8 +1188,12 @@ export class GameEngine {
       }
     }
 
-    const nearbyDrop = this.findNearestPickupLabel(4.2);
-    this.emitHud(staggeredNear !== null, nearInteract ? nearInteract.label : null, nearbyDrop);
+    const promptLabel = nearInteract
+      ? nearInteract.label
+      : nearPickup
+        ? `[E] 拾取 ${nearPickup.label}`
+        : null;
+    this.emitHud(staggeredNear !== null, promptLabel, nearPickup ? nearPickup.label : null);
   }
 
   private findNearestInteractable(): Interactable | null {
@@ -1178,12 +1225,14 @@ export class GameEngine {
 
   private movePlayer(dx: number, dz: number): void {
     const r = 0.46;
+    const prevGroundY = this.getGroundHeight(this.playerX, this.playerZ);
     const nx = this.playerX + dx;
-    if (!this.isBlocked(nx, this.playerZ, r, this.playerY) && !this.hitsProp(nx, this.playerZ, r)) {
+    if (!this.isBlocked(nx, this.playerZ, r, prevGroundY) && !this.hitsProp(nx, this.playerZ, r)) {
       this.playerX = nx;
     }
+    const midGroundY = this.getGroundHeight(this.playerX, this.playerZ);
     const nz = this.playerZ + dz;
-    if (!this.isBlocked(this.playerX, nz, r, this.playerY) && !this.hitsProp(this.playerX, nz, r)) {
+    if (!this.isBlocked(this.playerX, nz, r, midGroundY) && !this.hitsProp(this.playerX, nz, r)) {
       this.playerZ = nz;
     }
   }
@@ -1415,11 +1464,19 @@ export class GameEngine {
   }
 
   public useHerb(): void {
-    if (this.save.herbs <= 0 || this.hp >= this.save.maxHealth) return;
-    this.save.herbs -= 1;
-    this.hp = Math.min(this.save.maxHealth, this.hp + 60);
+    if (this.hp >= this.save.maxHealth) return;
+    const used = consumeQuickHealFromCase(this.save, this.save.maxHealth - this.hp);
+    if (!used) return;
+    if (used.maxHpBonus > 0) {
+      this.save.maxHealth += used.maxHpBonus;
+    }
+    this.hp = Math.min(this.save.maxHealth, this.hp + used.heal);
     this.sound.playHeal();
-    this.pushFeed('🌿 使用绿草药，恢复体力 +60');
+    this.pushFeed(
+      used.maxHpBonus > 0
+        ? `🧪 使用 ${used.name}，体力全满且上限 +${used.maxHpBonus}！`
+        : `🌿 使用 ${used.name}，恢复体力`
+    );
   }
 
   private damageProp(propId: number, dmg: number): void {
@@ -1455,8 +1512,10 @@ export class GameEngine {
       this.sound.playCrateBreak();
       this.spawnParticles(new THREE.Vector3(prop.x, prop.y + 0.6, prop.z), 0x8a6238, 14);
       const roll = Math.random();
-      if (roll < 0.35) {
-        this.spawnPickup('herb', 1, prop.x, prop.z, prop.y, '绿草药');
+      if (roll < 0.24) {
+        this.spawnPickup('herb', 1, prop.x, prop.z, prop.y, '🌿 绿草药');
+      } else if (roll < 0.38) {
+        this.spawnPickup('red_herb', 1, prop.x, prop.z, prop.y, '🌺 红草药');
       } else if (roll < 0.78) {
         const w = this.save.equippedWeapon;
         this.spawnPickup(
@@ -1465,10 +1524,10 @@ export class GameEngine {
           prop.x,
           prop.z,
           prop.y,
-          `${WEAPONS[w].cnName}弹药 x${WEAPONS[w].ammoDropAmount}`
+          `🔫 ${WEAPONS[w].cnName}弹药 x${WEAPONS[w].ammoDropAmount}`
         );
       } else {
-        this.spawnPickup('pesetas', 400, prop.x, prop.z, prop.y, '400 PTAS');
+        this.spawnPickup('pesetas', 400, prop.x, prop.z, prop.y, '💰 400 PTAS');
       }
     }
   }
@@ -1802,8 +1861,10 @@ export class GameEngine {
           const step = activeSpeed * dt;
           const nx = e.x + (dx / dist) * step;
           const nz = e.z + (dz / dist) * step;
-          if (!this.isBlocked(nx, e.z, 0.42, e.y)) e.x = nx;
-          if (!this.isBlocked(e.x, nz, 0.42, e.y)) e.z = nz;
+          const egY = this.getGroundHeight(e.x, e.z);
+          if (!this.isBlocked(nx, e.z, 0.42, egY)) e.x = nx;
+          const egY2 = this.getGroundHeight(e.x, e.z);
+          if (!this.isBlocked(e.x, nz, 0.42, egY2)) e.z = nz;
           e.walkPhase += dt * (activeSpeed * 3.1);
         }
       }
@@ -1865,23 +1926,24 @@ export class GameEngine {
     });
   }
 
-  private findNearestPickupLabel(maxDist: number): string | null {
-    let best: string | null = null;
+  private findNearestPickup(maxDist: number): PickupEntity | null {
+    let best: PickupEntity | null = null;
     let bestD = maxDist;
     for (const p of this.pickups) {
       const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
       if (d < bestD && Math.abs(p.y - this.playerY) < 1.5) {
         bestD = d;
-        best = p.label;
+        best = p;
       }
     }
     return best;
   }
 
   private updatePickups(dt: number): void {
+    // Ground items rest & rotate gently; NO auto-pickup — player presses [E] to pick up!
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i];
-      p.mesh.rotation.y += dt * 2.2;
+      p.mesh.rotation.y += dt * 1.6;
       const floorY = this.getGroundHeight(p.x, p.z);
       if (p.y > floorY || p.vy > 0) {
         p.vy -= 11 * dt;
@@ -1889,31 +1951,63 @@ export class GameEngine {
         if (p.y <= floorY) p.vy = 0;
         p.mesh.position.y = p.y;
       }
-      const d = Math.hypot(p.x - this.playerX, p.z - this.playerZ);
-      if (d < 1.35 && Math.abs(p.y - this.playerY) < 1.3) {
-        this.collectPickup(p);
-        this.worldGroup.remove(p.mesh);
-        this.pickups.splice(i, 1);
-      }
     }
   }
 
-  private collectPickup(p: PickupEntity): void {
-    this.sound.playPickup(p.type.startsWith('ammo_'));
-    this.pushFeed(`✨ 拾取 ${p.label}`);
+  private removePickupEntity(p: PickupEntity): void {
+    const idx = this.pickups.indexOf(p);
+    if (idx !== -1) {
+      this.worldGroup.remove(p.mesh);
+      this.pickups.splice(idx, 1);
+    }
+  }
+
+  private pickupGroundItem(p: PickupEntity): void {
+    this.pickupTimer = 0.28;
+
     if (p.type === 'pesetas' || p.type === 'treasure') {
+      this.sound.playPickup(false);
       this.save.pesetas += p.amount;
       this.pesetasEarned += p.amount;
-    } else if (p.type === 'herb') {
-      this.save.herbs += p.amount;
-    } else if (p.type === 'time_bonus') {
+      this.pushFeed(`✨ 拾取 ${p.label}`);
+      this.removePickupEntity(p);
+      return;
+    }
+
+    if (p.type === 'time_bonus') {
+      this.sound.playPickup(false);
       this.timeLeft += p.amount;
       this.showBanner(`⏱ +${p.amount}秒 时间奖励！`, 1.4);
-    } else if (p.type.startsWith('ammo_')) {
-      const wId = p.type.replace('ammo_', '') as WeaponId;
-      if (this.save.weapons[wId]) {
-        this.save.weapons[wId].reserve += p.amount;
+      this.removePickupEntity(p);
+      return;
+    }
+
+    const caseKind = pickupTypeToCaseKind(p.type);
+    if (!caseKind) {
+      this.sound.playPickup(false);
+      this.removePickupEntity(p);
+      return;
+    }
+
+    const { added, leftoverItem } = tryAddItemToCase(this.save, caseKind, p.amount);
+    if (!leftoverItem) {
+      this.sound.playPickup(p.type.startsWith('ammo_'));
+      this.pushFeed(`💼 放入手提箱：${p.label}`);
+      this.removePickupEntity(p);
+    } else {
+      // Partial fit or full case -> open Attache Case with leftoverItem in Pending Tray!
+      if (added > 0) {
+        p.amount = leftoverItem.quantity;
+        p.label = `🔫 弹药 x${p.amount}`;
       }
+      this.sound.playPuzzleError();
+      this.pushFeed('⚠️ 手提箱空间不足！请旋转或整理物品腾出格子');
+      this.setPaused(true);
+      this.onOpenInventory(leftoverItem, () => {
+        this.removePickupEntity(p);
+        this.sound.playPickup(p.type.startsWith('ammo_'));
+        this.pushFeed(`💼 整理并放入：${p.label}`);
+      });
     }
   }
 

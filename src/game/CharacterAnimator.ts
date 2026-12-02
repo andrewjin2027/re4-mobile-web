@@ -22,6 +22,7 @@ export interface LeonAnimState {
   meleeCombo: number; // 0 or 1 alternating slash
   kickTimer: number;
   hurtTimer: number;
+  pickupTimer?: number;
 }
 
 function dampRot(
@@ -87,6 +88,24 @@ export function animateLeon(rig: LeonRig, s: LeonAnimState): void {
     dampRot(rig.leftElbow, -1.35, 0, 0, 22, dt);
     dampRot(rig.rightShoulder, -0.7, 0, -0.5, 22, dt);
     dampRot(rig.rightElbow, -1.25, 0, 0, 22, dt);
+    return;
+  }
+
+  // 1b. ITEM PICKUP REACH-DOWN MOTION
+  if (s.pickupTimer && s.pickupTimer > 0) {
+    const prog = Math.sin((1 - s.pickupTimer / 0.28) * Math.PI);
+    dampPosY(rig.pelvis, 0.92 - prog * 0.28, 26, dt);
+    dampRot(rig.pelvis, 0.12 * prog, 0, 0, 24, dt);
+    dampRot(rig.spine, 0.58 * prog, 0.15 * prog, 0, 26, dt);
+    dampRot(rig.neck, 0.25 * prog, 0, 0, 24, dt);
+    dampRot(rig.leftHip, -0.75 * prog, 0, 0.06, 26, dt);
+    dampRot(rig.leftKnee, 0.95 * prog + 0.1, 0, 0, 26, dt);
+    dampRot(rig.rightHip, -0.45 * prog, 0, -0.06, 26, dt);
+    dampRot(rig.rightKnee, 0.85 * prog + 0.1, 0, 0, 26, dt);
+    dampRot(rig.leftShoulder, -1.25 * prog, 0, -0.15 * prog, 28, dt);
+    dampRot(rig.leftElbow, -0.25 * prog - 0.15, 0, 0, 28, dt);
+    dampRot(rig.rightShoulder, -0.25, 0, -0.1, 22, dt);
+    dampRot(rig.rightElbow, -0.65, 0, 0, 22, dt);
     return;
   }
 

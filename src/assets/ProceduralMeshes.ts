@@ -572,6 +572,7 @@ export function createPickupMesh(type: PickupType): THREE.Group {
   const g = new THREE.Group();
   let color = 0xd4af37;
   if (type === 'herb') color = 0x45b858;
+  else if (type === 'red_herb') color = 0xd94854;
   else if (type.startsWith('ammo_')) color = 0x5c8fc4;
   else if (type === 'time_bonus') color = 0xe09b24;
   else if (type === 'treasure') color = 0xd94c7a;
@@ -604,10 +605,14 @@ export function createPickupMesh(type: PickupType): THREE.Group {
   const itemGroup = new THREE.Group();
   itemGroup.position.y = 0.2;
   itemGroup.scale.setScalar(0.92);
-  if (type === 'herb') {
+  if (type === 'herb' || type === 'red_herb') {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.09, 0.15, 6), new THREE.MeshStandardMaterial({ color: 0x6b4528, roughness: 0.9 }));
     itemGroup.add(pot);
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x389c48, emissive: 0x081f0c, roughness: 0.75 });
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: type === 'red_herb' ? 0xc43642 : 0x389c48,
+      emissive: type === 'red_herb' ? 0x260609 : 0x081f0c,
+      roughness: 0.75
+    });
     for (let i = 0; i < 4; i++) {
       const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.3, 4), leafMat);
       leaf.position.set(Math.cos((i * Math.PI) / 2) * 0.08, 0.16, Math.sin((i * Math.PI) / 2) * 0.08);

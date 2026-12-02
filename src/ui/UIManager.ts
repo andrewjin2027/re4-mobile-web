@@ -1,8 +1,22 @@
 import { SoundEngine } from '../audio/SoundEngine';
 import { InputManager } from '../core/InputManager';
+import {
+  CASE_ITEM_META,
+  autoSortCase,
+  canCombineCaseItems,
+  combineCaseItems,
+  getItemDimensions,
+  getOverlappingItems,
+  isAreaInBounds,
+  syncSaveFromCase,
+  tryAddItemToCase,
+  weaponIdToCaseKind
+} from '../core/InventorySystem';
 import { saveGameData } from '../core/SaveSystem';
 import { GameEngine, HudSnapshot, StageResult } from '../game/GameEngine';
 import {
+  CaseItem,
+  CaseItemKind,
   STAGES,
   SaveData,
   StageConfig,
@@ -24,6 +38,7 @@ export class UIManager {
   private screen: 'menu' | 'merchant' | 'playing' | 'paused' | 'modal' | 'result' = 'menu';
   private lastResult: StageResult | null = null;
   private showTouchControls = false;
+  private modalCleanup: (() => void) | null = null;
 
   private hudRefs: {
     hpCircle?: SVGCircleElement;
@@ -69,7 +84,15 @@ export class UIManager {
     this.renderMenu();
   }
 
+  private clearModalCleanup(): void {
+    if (this.modalCleanup) {
+      this.modalCleanup();
+      this.modalCleanup = null;
+    }
+  }
+
   public showMenu(): void {
+    this.clearModalCleanup();
     this.screen = 'menu';
     this.engine.stop();
     saveGameData(this.save);
@@ -77,6 +100,7 @@ export class UIManager {
   }
 
   public showMerchant(): void {
+    this.clearModalCleanup();
     this.screen = 'merchant';
     this.sound.playMerchant();
     this.renderMerchant();
@@ -84,15 +108,479 @@ export class UIManager {
 
   public showPause(): void {
     if (this.screen !== 'playing') return;
+    this.clearModalCleanup();
     this.screen = 'paused';
     this.engine.setPaused(true);
     this.renderPauseOverlay();
   }
 
   public resumeGame(): void {
+    this.clearModalCleanup();
     this.screen = 'playing';
     this.engine.setPaused(false);
     this.renderHud();
+  }
+
+  /**
+   * Iconic Resident Evil 4 Attache Case Grid Inventory (Tetris rotation, swap, combine, equip, heal)
+   */
+  public showAttacheCase(pendingOverflow?: CaseItem, onPendingPlaced?: () => void): void {
+    this.clearModalCleanup();
+    const prevScreen = this.screen === 'menu' || this.screen === 'merchant' ? this.screen : 'playing';
+    this.screen = 'modal';
+
+    const CELL = 46;
+    let pendingItem: CaseItem | null = pendingOverflow ? { ...pendingOverflow } : null;
+    let heldItem: CaseItem | null = null;
+    let heldOrigin: 'case' | 'pending' | null = null;
+    let heldBackup: CaseItem | null = null;
+    let selectedUid: string | null = this.save.caseItems[0]?.uid ?? null;
+    let statusMsg = pendingItem
+      ? '⚠️ 手提箱空间不足！点击右侧【待放入物品】拿起它，按 R 旋转或移动箱内物品腾出位置。'
+      : '提示：左键点击物品即可拿起移动/交换；拿起时按 R 键或右键旋转 90°；将【红草药】放到【绿草药】上可合成！';
+    let lastHoverCol = 0;
+    let lastHoverRow = 0;
+
+    const closeCase = () => {
+      // Safely restore held case item if player closes while holding one
+      if (heldItem && heldOrigin === 'case' && heldBackup) {
+        this.save.caseItems.push(heldBackup);
+        heldItem = null;
+      }
+      syncSaveFromCase(this.save);
+      this.engine.syncSave(this.save);
+      saveGameData(this.save);
+      this.clearModalCleanup();
+      if (prevScreen === 'menu') this.showMenu();
+      else if (prevScreen === 'merchant') this.showMerchant();
+      else this.resumeGame();
+    };
+
+    const rotateHeldOrSelected = () => {
+      if (heldItem) {
+        heldItem.rotated = !heldItem.rotated;
+        this.sound.playTypewriter();
+        updateGhost(lastHoverCol, lastHoverRow);
+        renderCase();
+        return;
+      }
+      if (selectedUid) {
+        const idx = this.save.caseItems.findIndex((i) => i.uid === selectedUid);
+        if (idx !== -1) {
+          const it = this.save.caseItems[idx];
+          const flipped = { ...it, rotated: !it.rotated };
+          const dim = getItemDimensions(flipped);
+          if (
+            isAreaInBounds(this.save.caseCols, this.save.caseRows, it.col, it.row, dim.w, dim.h) &&
+            getOverlappingItems(this.save.caseItems, it.col, it.row, dim.w, dim.h, it.uid).length === 0
+          ) {
+            it.rotated = !it.rotated;
+            this.sound.playTypewriter();
+          } else {
+            // Pick it up rotated onto cursor so player can place it anywhere!
+            heldBackup = { ...it };
+            this.save.caseItems.splice(idx, 1);
+            heldItem = flipped;
+            heldOrigin = 'case';
+            this.sound.playTypewriter();
+          }
+          renderCase();
+        }
+      }
+    };
+
+    const keyHandler = (e: KeyboardEvent) => {
+      if (e.code === 'KeyR') {
+        e.preventDefault();
+        rotateHeldOrSelected();
+      } else if (e.code === 'Escape' || e.code === 'Tab' || e.code === 'KeyI' || e.code === 'KeyB') {
+        e.preventDefault();
+        closeCase();
+      }
+    };
+    window.addEventListener('keydown', keyHandler);
+    this.modalCleanup = () => window.removeEventListener('keydown', keyHandler);
+
+    const updateGhost = (col: number, row: number) => {
+      lastHoverCol = col;
+      lastHoverRow = row;
+      const ghost = this.root.querySelector('#attache-ghost') as HTMLElement | null;
+      if (!ghost) return;
+      if (!heldItem) {
+        ghost.style.display = 'none';
+        return;
+      }
+      const dim = getItemDimensions(heldItem);
+      const c = Math.max(0, Math.min(this.save.caseCols - dim.w, col));
+      const r = Math.max(0, Math.min(this.save.caseRows - dim.h, row));
+      const inBounds = isAreaInBounds(this.save.caseCols, this.save.caseRows, c, r, dim.w, dim.h);
+      const overlaps = getOverlappingItems(this.save.caseItems, c, r, dim.w, dim.h);
+
+      let bg = 'rgba(61, 220, 96, 0.34)';
+      let border = '#4dff77';
+      let label = CASE_ITEM_META[heldItem.kind].shortLabel;
+
+      if (!inBounds || overlaps.length > 1) {
+        bg = 'rgba(255, 46, 56, 0.36)';
+        border = '#ff4d57';
+        label = '无法放置';
+      } else if (overlaps.length === 1) {
+        if (canCombineCaseItems(heldItem, overlaps[0])) {
+          bg = 'rgba(59, 240, 255, 0.4)';
+          border = '#3bf0ff';
+          label = '✨ 点击合成';
+        } else {
+          bg = 'rgba(240, 196, 48, 0.36)';
+          border = '#ffd74a';
+          label = '⇄ 点击交换';
+        }
+      }
+
+      ghost.style.display = 'flex';
+      ghost.style.left = `${c * CELL}px`;
+      ghost.style.top = `${r * CELL}px`;
+      ghost.style.width = `${dim.w * CELL}px`;
+      ghost.style.height = `${dim.h * CELL}px`;
+      ghost.style.background = bg;
+      ghost.style.borderColor = border;
+      ghost.textContent = label;
+    };
+
+    const renderCase = () => {
+      syncSaveFromCase(this.save);
+      const gridW = this.save.caseCols * CELL;
+      const gridH = this.save.caseRows * CELL;
+      const inspectedItem =
+        heldItem ?? this.save.caseItems.find((i) => i.uid === selectedUid) ?? pendingItem ?? null;
+      const inspectedMeta = inspectedItem ? CASE_ITEM_META[inspectedItem.kind] : null;
+      const inspectedDim = inspectedItem ? getItemDimensions(inspectedItem) : null;
+
+      const curHp = prevScreen === 'playing' ? this.engine.getPlayerHp() : this.save.maxHealth;
+
+      this.root.innerHTML = `
+        <div class="screen-overlay" style="background:rgba(6,6,9,0.88);">
+          <div class="menu-panel" style="width:min(940px, 96vw);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <h2 class="re-title-font" style="margin:0; color:var(--re-gold);">ATTACHE CASE · 手提箱整理 (${this.save.caseCols}×${this.save.caseRows})</h2>
+                <div style="font-size:12px; color:#b8b0a2; margin-top:3px;">${statusMsg}</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:13px; font-weight:700; color:#6bf2a5;">❤️ 体力 ${curHp}/${this.save.maxHealth}</span>
+                <span style="font-size:13px; font-weight:700; color:var(--re-gold);">💰 ${this.save.pesetas.toLocaleString()} PTAS</span>
+                <button class="re-btn" id="btn-case-sort">✨ 自动整理</button>
+                <button class="re-btn re-btn-primary" id="btn-case-close">关闭手提箱 (Tab)</button>
+              </div>
+            </div>
+
+            <div class="attache-layout">
+              <div class="attache-frame">
+                <div class="attache-grid" id="attache-grid" style="width:${gridW}px; height:${gridH}px;">
+                  ${this.save.caseItems
+                    .map((it) => {
+                      const m = CASE_ITEM_META[it.kind];
+                      const dim = getItemDimensions(it);
+                      const isEq = m.weaponId && m.weaponId === this.save.equippedWeapon;
+                      const isSel = !heldItem && it.uid === selectedUid;
+                      const badge =
+                        m.maxStack > 1
+                          ? `×${it.quantity}`
+                          : isEq
+                            ? 'EQUIP'
+                            : '';
+                      return `
+                        <div class="attache-item ${isSel ? 'selected' : ''}" data-cuid="${it.uid}"
+                          style="left:${it.col * CELL + 1}px; top:${it.row * CELL + 1}px; width:${dim.w * CELL - 2}px; height:${dim.h * CELL - 2}px; background:${m.bgColor}; border-color:${isEq ? 'var(--re-gold)' : m.accentColor};">
+                          <div class="attache-item-title">${m.icon} ${m.shortLabel}</div>
+                          ${badge ? `<div class="attache-item-badge" style="${isEq ? 'color:#ffd700;' : ''}">${badge}</div>` : ''}
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                  <div class="attache-ghost" id="attache-ghost" style="display:none;"></div>
+                </div>
+              </div>
+
+              <div class="attache-side">
+                ${
+                  pendingItem
+                    ? `
+                  <div style="background:rgba(196,30,36,0.18); border:1px dashed #ff6b72; padding:10px; border-radius:4px;">
+                    <div style="font-size:12px; font-weight:800; color:#ff9ca1; margin-bottom:6px;">📦 待放入战利品（点击拿起）</div>
+                    <button class="re-btn re-btn-gold" id="btn-grab-pending" style="width:100%;">
+                      ${CASE_ITEM_META[pendingItem.kind].icon} 拿起 ${CASE_ITEM_META[pendingItem.kind].cnName} ${pendingItem.quantity > 1 ? `×${pendingItem.quantity}` : ''}
+                    </button>
+                  </div>
+                `
+                    : ''
+                }
+
+                ${
+                  heldItem
+                    ? `
+                  <div style="background:rgba(212,175,55,0.16); border:1px solid var(--re-gold); padding:10px; border-radius:4px;">
+                    <div style="font-size:12px; font-weight:800; color:var(--re-gold);">✋ 当前手中拿着：</div>
+                    <div style="font-size:14px; font-weight:800; margin-top:4px;">
+                      ${CASE_ITEM_META[heldItem.kind].icon} ${CASE_ITEM_META[heldItem.kind].cnName}
+                      (${getItemDimensions(heldItem).w}×${getItemDimensions(heldItem).h})
+                    </div>
+                    <div style="font-size:11px; color:#ccc; margin-top:4px;">移动鼠标到左侧网格点击放置，按 R 键或右键旋转 90°</div>
+                  </div>
+                `
+                    : ''
+                }
+
+                ${
+                  inspectedMeta && inspectedItem && inspectedDim
+                    ? `
+                  <div>
+                    <div style="font-size:15px; font-weight:800; color:#fff;">${inspectedMeta.icon} ${inspectedMeta.cnName}</div>
+                    <div style="font-size:11px; color:var(--re-gold); margin-top:2px;">尺寸：${inspectedDim.w} × ${inspectedDim.h} 格 ${inspectedMeta.maxStack > 1 ? `｜ 数量：${inspectedItem.quantity}/${inspectedMeta.maxStack}` : ''}</div>
+                    <p style="font-size:12px; color:#bfb8aa; line-height:1.5; margin:8px 0;">${inspectedMeta.description}</p>
+                    <div style="display:flex; flex-direction:column; gap:7px;">
+                      <button class="re-btn" id="btn-item-rotate">🔄 旋转 90° (R 键 / 右键)</button>
+                      ${
+                        heldItem && heldOrigin === 'case'
+                          ? `<button class="re-btn" id="btn-item-putback">↩️ 放回原位置</button>`
+                          : ''
+                      }
+                      ${
+                        inspectedMeta.weaponId
+                          ? `<button class="re-btn re-btn-primary" id="btn-item-equip" ${this.save.equippedWeapon === inspectedMeta.weaponId ? 'disabled' : ''}>
+                              ${this.save.equippedWeapon === inspectedMeta.weaponId ? '✓ 当前已装备' : '🔫 装备此武器'}
+                            </button>`
+                          : ''
+                      }
+                      ${
+                        prevScreen === 'playing' &&
+                        (inspectedItem.kind === 'herb_green' || inspectedItem.kind === 'herb_mixed' || inspectedItem.kind === 'spray')
+                          ? `<button class="re-btn re-btn-gold" id="btn-item-use">🌿 立即使用治疗</button>`
+                          : ''
+                      }
+                      ${
+                        !inspectedMeta.weaponId ||
+                        this.save.caseItems.filter((i) => CASE_ITEM_META[i.kind].weaponId).length + (heldItem && CASE_ITEM_META[heldItem.kind].weaponId ? 1 : 0) > 1
+                          ? `<button class="re-btn" id="btn-item-discard" style="color:#ff8086;">🗑️ 丢弃此物品</button>`
+                          : ''
+                      }
+                    </div>
+                  </div>
+                `
+                    : '<div style="font-size:12px; color:#999;">点击手提箱中的任意物品查看详情、旋转、组合或使用。</div>'
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const gridEl = this.root.querySelector('#attache-grid') as HTMLElement | null;
+      if (gridEl) {
+        const coordsFromEvent = (ev: MouseEvent) => {
+          const rect = gridEl.getBoundingClientRect();
+          const dim = heldItem ? getItemDimensions(heldItem) : { w: 1, h: 1 };
+          const col = Math.floor((ev.clientX - rect.left - ((dim.w - 1) * CELL) / 2) / CELL);
+          const row = Math.floor((ev.clientY - rect.top - ((dim.h - 1) * CELL) / 2) / CELL);
+          return {
+            col: Math.max(0, Math.min(this.save.caseCols - dim.w, col)),
+            row: Math.max(0, Math.min(this.save.caseRows - dim.h, row))
+          };
+        };
+
+        gridEl.addEventListener('mousemove', (ev) => {
+          if (!heldItem) return;
+          const { col, row } = coordsFromEvent(ev);
+          updateGhost(col, row);
+        });
+
+        gridEl.addEventListener('contextmenu', (ev) => {
+          ev.preventDefault();
+          rotateHeldOrSelected();
+        });
+
+        gridEl.addEventListener('click', (ev) => {
+          if (heldItem) {
+            const dim = getItemDimensions(heldItem);
+            const { col, row } = coordsFromEvent(ev);
+            if (!isAreaInBounds(this.save.caseCols, this.save.caseRows, col, row, dim.w, dim.h)) {
+              this.sound.playPuzzleError();
+              return;
+            }
+            const overlaps = getOverlappingItems(this.save.caseItems, col, row, dim.w, dim.h);
+            if (overlaps.length === 0) {
+              const placed: CaseItem = { ...heldItem, col, row };
+              this.save.caseItems.push(placed);
+              selectedUid = placed.uid;
+              const wasPending = heldOrigin === 'pending';
+              heldItem = null;
+              heldOrigin = null;
+              heldBackup = null;
+              this.sound.playPickup(false);
+              if (wasPending) {
+                statusMsg = '✓ 战利品已成功整理放入手提箱！';
+                onPendingPlaced?.();
+              }
+              renderCase();
+            } else if (overlaps.length === 1 && canCombineCaseItems(heldItem, overlaps[0])) {
+              const consumedAll = combineCaseItems(heldItem, overlaps[0]);
+              selectedUid = overlaps[0].uid;
+              this.sound.playPuzzleSolved();
+              statusMsg = `✨ 合成成功：${CASE_ITEM_META[overlaps[0].kind].cnName}！`;
+              if (consumedAll) {
+                const wasPending = heldOrigin === 'pending';
+                heldItem = null;
+                heldOrigin = null;
+                heldBackup = null;
+                if (wasPending) onPendingPlaced?.();
+              }
+              renderCase();
+            } else if (overlaps.length === 1) {
+              // Smooth 1-click RE4 swap!
+              const other = overlaps[0];
+              const otherIdx = this.save.caseItems.indexOf(other);
+              this.save.caseItems.splice(otherIdx, 1);
+              const placed: CaseItem = { ...heldItem, col, row };
+              this.save.caseItems.push(placed);
+              const wasPending = heldOrigin === 'pending';
+              heldItem = other;
+              heldOrigin = 'case';
+              heldBackup = { ...other };
+              selectedUid = placed.uid;
+              this.sound.playTypewriter();
+              if (wasPending) onPendingPlaced?.();
+              renderCase();
+            } else {
+              this.sound.playPuzzleError();
+            }
+            return;
+          }
+
+          // Not holding anything: check if player clicked an item card
+          const card = (ev.target as HTMLElement).closest('[data-cuid]') as HTMLElement | null;
+          if (!card) return;
+          const uid = card.dataset.cuid!;
+          if (selectedUid !== uid) {
+            // First click selects & shows details; clicking an already-selected item (or dragging) picks it up!
+            // Actually, picking up immediately on click while also selecting it feels way snappier for Tetris!
+          }
+          const idx = this.save.caseItems.findIndex((i) => i.uid === uid);
+          if (idx !== -1) {
+            const picked = this.save.caseItems[idx];
+            selectedUid = picked.uid;
+            heldBackup = { ...picked };
+            this.save.caseItems.splice(idx, 1);
+            heldItem = { ...picked };
+            heldOrigin = 'case';
+            this.sound.playTypewriter();
+            renderCase();
+            updateGhost(picked.col, picked.row);
+          }
+        });
+      }
+
+      if (heldItem) {
+        updateGhost(lastHoverCol, lastHoverRow);
+      }
+
+      this.root.querySelector('#btn-grab-pending')?.addEventListener('click', () => {
+        if (!pendingItem) return;
+        if (heldItem && heldOrigin === 'case' && heldBackup) {
+          this.save.caseItems.push(heldBackup);
+        }
+        heldItem = pendingItem;
+        pendingItem = null;
+        heldOrigin = 'pending';
+        heldBackup = null;
+        this.sound.playTypewriter();
+        renderCase();
+      });
+
+      this.root.querySelector('#btn-case-sort')?.addEventListener('click', () => {
+        if (heldItem && heldOrigin === 'case' && heldBackup) {
+          this.save.caseItems.push(heldBackup);
+          heldItem = null;
+          heldOrigin = null;
+          heldBackup = null;
+        }
+        autoSortCase(this.save);
+        this.sound.playPickup(false);
+        statusMsg = '✨ 已按武器、弹药、草药自动紧凑排列！';
+        renderCase();
+      });
+
+      this.root.querySelector('#btn-case-close')?.addEventListener('click', () => closeCase());
+      this.root.querySelector('#btn-item-rotate')?.addEventListener('click', () => rotateHeldOrSelected());
+      this.root.querySelector('#btn-item-putback')?.addEventListener('click', () => {
+        if (heldItem && heldOrigin === 'case' && heldBackup) {
+          this.save.caseItems.push(heldBackup);
+          selectedUid = heldBackup.uid;
+          heldItem = null;
+          heldOrigin = null;
+          heldBackup = null;
+          this.sound.playTypewriter();
+          renderCase();
+        }
+      });
+
+      this.root.querySelector('#btn-item-equip')?.addEventListener('click', () => {
+        if (inspectedMeta?.weaponId) {
+          if (heldItem && heldOrigin === 'case' && heldBackup) {
+            this.save.caseItems.push(heldBackup);
+            heldItem = null;
+            heldOrigin = null;
+            heldBackup = null;
+          }
+          this.save.equippedWeapon = inspectedMeta.weaponId;
+          this.engine.syncSave(this.save);
+          this.sound.playPickup(false);
+          renderCase();
+        }
+      });
+
+      this.root.querySelector('#btn-item-use')?.addEventListener('click', () => {
+        if (!inspectedItem) return;
+        const heal = inspectedItem.kind === 'herb_green' ? 55 : 999;
+        const bonus = inspectedItem.kind === 'herb_mixed' ? 5 : 0;
+        const applied = this.engine.applyCaseHeal(heal, bonus, CASE_ITEM_META[inspectedItem.kind].cnName);
+        if (applied) {
+          if (heldItem && heldItem.uid === inspectedItem.uid) {
+            const wasPending = heldOrigin === 'pending';
+            heldItem = null;
+            heldOrigin = null;
+            heldBackup = null;
+            if (wasPending) onPendingPlaced?.();
+          } else {
+            const idx = this.save.caseItems.findIndex((i) => i.uid === inspectedItem.uid);
+            if (idx !== -1) this.save.caseItems.splice(idx, 1);
+          }
+          selectedUid = this.save.caseItems[0]?.uid ?? null;
+          statusMsg = `✓ 已使用 ${CASE_ITEM_META[inspectedItem.kind].cnName}！`;
+          renderCase();
+        } else {
+          this.sound.playPuzzleError();
+          statusMsg = '当前体力已满，无需使用草药。';
+          renderCase();
+        }
+      });
+
+      this.root.querySelector('#btn-item-discard')?.addEventListener('click', () => {
+        if (!inspectedItem) return;
+        if (heldItem && heldItem.uid === inspectedItem.uid) {
+          heldItem = null;
+          heldOrigin = null;
+          heldBackup = null;
+        } else {
+          const idx = this.save.caseItems.findIndex((i) => i.uid === inspectedItem.uid);
+          if (idx !== -1) this.save.caseItems.splice(idx, 1);
+        }
+        selectedUid = this.save.caseItems[0]?.uid ?? null;
+        this.sound.playTypewriter();
+        statusMsg = `🗑️ 已丢弃 ${CASE_ITEM_META[inspectedItem.kind].cnName}。`;
+        renderCase();
+      });
+    };
+
+    renderCase();
   }
 
   public showResult(result: StageResult): void {
@@ -279,7 +767,8 @@ export class UIManager {
               <span style="color:var(--re-green);">🌿 绿草药 x${this.save.herbs}</span>
               <span style="color:#ccc;">🏆 佣兵最高分: ${this.save.mercenariesBestScore.toLocaleString()}</span>
             </div>
-            <div style="display:flex; gap:8px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="re-btn" id="btn-menu-case">💼 手提箱 (${this.save.caseCols}×${this.save.caseRows})</button>
               <button class="re-btn re-btn-gold" id="btn-merchant">🛒 武器商人</button>
               <button class="re-btn" id="btn-toggle-touch">${this.showTouchControls ? '📱 触屏按键: 开' : '🖥️ 触屏按键: 关'}</button>
             </div>
@@ -312,12 +801,14 @@ export class UIManager {
             <strong>线性探索路线与操作指南：</strong><br>
             • <strong>纵深推进关卡</strong>：沿蜿蜒峡谷一路向北探索（林间山径 → 峡谷木桥 → 村道木屋 → 射击<strong>黄色铜锁</strong>破开铁门 → 中央广场悬崖高台 → 石阶密码门 → 山顶决战与撤离拱门）！<br>
             • <strong>房屋探索 & 存档</strong>：山径西侧猎人屋可<strong>打字机存档</strong>；过桥后村道西侧木屋藏有<strong>红宝石与解谜日志线索</strong>。<br>
-            • <strong>PC 键鼠操作</strong>：WASD 移动 / Shift 冲刺 / 鼠标右键或 F 键双手激光瞄准 / 左键开火或挥刀 / 滚轮或 1~5 切枪 / R 换弹 / Q 快速转身180° / <strong>E 键</strong>体术回旋踢与场景交互。
+            • <strong>手提箱与拾取</strong>：地面物品改为靠近按 <strong>E 键</strong>手动拾取；按 <strong>Tab / I 键</strong>打开经典《生化4》网格手提箱，支持旋转（R 键）、移动交换与草药调配（红+绿=满血混合草药）！<br>
+            • <strong>PC 键鼠操作</strong>：WASD 移动 / Shift 冲刺 / 右键或 F 瞄准 / 左键开火或挥刀 / 滚轮切枪 / R 换弹 / Q 转身180° / <strong>E 键</strong>拾取、交互与体术回旋踢。
           </div>
         </div>
       </div>
     `;
 
+    this.root.querySelector('#btn-menu-case')?.addEventListener('click', () => this.showAttacheCase());
     this.root.querySelector('#btn-merchant')?.addEventListener('click', () => this.showMerchant());
     this.root.querySelector('#btn-toggle-touch')?.addEventListener('click', () => {
       this.showTouchControls = !this.showTouchControls;
@@ -333,24 +824,39 @@ export class UIManager {
     });
   }
 
-  private renderMerchant(): void {
+  private renderMerchant(merchantMsg = ''): void {
+    syncSaveFromCase(this.save);
     const weaponIds: WeaponId[] = ['handgun', 'shotgun', 'tmp', 'rifle', 'magnum'];
+    const caseTier =
+      this.save.caseCols < 8 || this.save.caseRows < 6
+        ? { label: '升级大号手提箱 (8×6 格)', cols: 8, rows: 6, cost: 1400 }
+        : this.save.caseCols < 10
+          ? { label: '升级特大手提箱 (10×6 格)', cols: 10, rows: 6, cost: 2800 }
+          : null;
+
     this.root.innerHTML = `
       <div class="screen-overlay">
         <div class="menu-panel">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <div>
               <h2 class="re-title-font" style="margin:0; color:var(--re-gold);">THE MERCHANT · 武器商人</h2>
-              <div style="font-size:12px; color:#b8b0a2; margin-top:4px;">"Welcome! Got somethin' that might interest ya'!"</div>
+              <div style="font-size:12px; color:#b8b0a2; margin-top:4px;">${merchantMsg || `"Welcome! Got somethin' that might interest ya'!"`}</div>
             </div>
-            <div style="display:flex; align-items:center; gap:12px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <span style="font-size:16px; font-weight:800; color:var(--re-gold);">💰 ${this.save.pesetas.toLocaleString()} PTAS</span>
+              <button class="re-btn" id="btn-merch-case">💼 整理手提箱 (${this.save.caseCols}×${this.save.caseRows})</button>
               <button class="re-btn" id="btn-back-menu">返回关卡选择</button>
             </div>
           </div>
 
           <div style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap;">
-            <button class="re-btn" id="btn-buy-herb">🌿 购买绿草药 (400 PTAS) · 当前拥有: ${this.save.herbs}</button>
+            <button class="re-btn" id="btn-buy-herb" ${this.save.pesetas < 400 ? 'disabled' : ''}>🌿 购买绿草药 (400 PTAS)</button>
+            <button class="re-btn" id="btn-buy-spray" ${this.save.pesetas < 750 ? 'disabled' : ''}>🧴 购买急救喷雾 (750 PTAS)</button>
+            ${
+              caseTier
+                ? `<button class="re-btn re-btn-gold" id="btn-up-case" ${this.save.pesetas < caseTier.cost ? 'disabled' : ''}>💼 ${caseTier.label} (${caseTier.cost} PTAS)</button>`
+                : `<span style="font-size:12px; color:#6bf2a5; align-self:center;">✓ 手提箱已达最大容量 (10×6)</span>`
+            }
           </div>
 
           <div class="merchant-grid">
@@ -418,14 +924,45 @@ export class UIManager {
     `;
 
     this.root.querySelector('#btn-back-menu')?.addEventListener('click', () => this.showMenu());
+    this.root.querySelector('#btn-merch-case')?.addEventListener('click', () => this.showAttacheCase());
+
+    const purchaseCaseItem = (kind: CaseItemKind, qty: number, cost: number, onSuccess?: () => void) => {
+      if (this.save.pesetas < cost) return;
+      let res = tryAddItemToCase(this.save, kind, qty);
+      if (res.leftoverItem) {
+        // Try auto-sorting scattered items once to make room before giving up!
+        autoSortCase(this.save);
+        res = tryAddItemToCase(this.save, kind, res.leftoverItem.quantity);
+      }
+      if (res.leftoverItem) {
+        this.sound.playPuzzleError();
+        this.renderMerchant('⚠️ 手提箱格子不够装下该物品！请先扩容手提箱或点击右上角【整理手提箱】。');
+        return;
+      }
+      this.save.pesetas -= cost;
+      onSuccess?.();
+      this.engine.syncSave(this.save);
+      this.sound.playMerchant();
+      saveGameData(this.save);
+      this.renderMerchant(`✓ 已购买并放入手提箱：${CASE_ITEM_META[kind].cnName}！`);
+    };
 
     this.root.querySelector('#btn-buy-herb')?.addEventListener('click', () => {
-      if (this.save.pesetas >= 400) {
-        this.save.pesetas -= 400;
-        this.save.herbs += 1;
-        this.sound.playMerchant();
+      purchaseCaseItem('herb_green', 1, 400);
+    });
+
+    this.root.querySelector('#btn-buy-spray')?.addEventListener('click', () => {
+      purchaseCaseItem('spray', 1, 750);
+    });
+
+    this.root.querySelector('#btn-up-case')?.addEventListener('click', () => {
+      if (caseTier && this.save.pesetas >= caseTier.cost) {
+        this.save.pesetas -= caseTier.cost;
+        this.save.caseCols = caseTier.cols;
+        this.save.caseRows = caseTier.rows;
+        this.sound.playPuzzleSolved();
         saveGameData(this.save);
-        this.renderMerchant();
+        this.renderMerchant(`✓ 手提箱已扩容至 ${caseTier.cols}×${caseTier.rows} 格！`);
       }
     });
 
@@ -433,14 +970,10 @@ export class UIManager {
       btn.addEventListener('click', () => {
         const id = (btn as HTMLElement).dataset.buy as WeaponId;
         const cfg = WEAPONS[id];
-        if (this.save.pesetas >= cfg.price && !this.save.weapons[id].owned) {
-          this.save.pesetas -= cfg.price;
-          this.save.weapons[id].owned = true;
-          this.save.equippedWeapon = id;
-          this.engine.syncSave(this.save);
-          this.sound.playMerchant();
-          saveGameData(this.save);
-          this.renderMerchant();
+        if (!this.save.weapons[id].owned) {
+          purchaseCaseItem(weaponIdToCaseKind(id), 1, cfg.price, () => {
+            this.save.equippedWeapon = id;
+          });
         }
       });
     });
@@ -481,13 +1014,7 @@ export class UIManager {
     this.root.querySelectorAll('[data-ammo]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = (btn as HTMLElement).dataset.ammo as WeaponId;
-        if (this.save.pesetas >= 300) {
-          this.save.pesetas -= 300;
-          this.save.weapons[id].reserve += WEAPONS[id].ammoDropAmount;
-          this.sound.playPickup(true);
-          saveGameData(this.save);
-          this.renderMerchant();
-        }
+        purchaseCaseItem(`ammo_${id}` as CaseItemKind, WEAPONS[id].ammoDropAmount, 300);
       });
     });
   }
@@ -527,6 +1054,7 @@ export class UIManager {
         </div>
 
         <div class="hud-top-right pointer-auto">
+          <button class="re-btn" id="btn-hud-case" style="padding:6px 10px; font-size:12px; border-color:var(--re-gold);">💼 手提箱 (Tab)</button>
           <button class="re-btn" id="btn-hud-herb" style="padding:6px 10px; font-size:12px;">🌿 ${this.save.herbs} (H)</button>
           <button class="re-btn" id="btn-hud-mute" style="padding:6px 10px; font-size:12px;">${this.sound.isMuted() ? '🔇' : '🔊'}</button>
           <button class="re-btn" id="btn-hud-pause" style="padding:6px 10px; font-size:12px;">⏸ 暂停</button>
@@ -615,6 +1143,10 @@ export class UIManager {
     this.hudRefs.kickPrompt?.addEventListener('click', () => this.input.triggerTouchAction('action'));
     this.hudRefs.interactPrompt?.addEventListener('click', () => this.input.triggerTouchAction('action'));
 
+    this.root.querySelector('#btn-hud-case')?.addEventListener('click', () => {
+      this.engine.setPaused(true);
+      this.showAttacheCase();
+    });
     this.root.querySelector('#btn-hud-herb')?.addEventListener('click', () => this.engine.useHerb());
     this.root.querySelector('#btn-hud-mute')?.addEventListener('click', () => {
       this.sound.setMuted(!this.sound.isMuted());
