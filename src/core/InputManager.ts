@@ -61,14 +61,44 @@ export class InputManager {
       this.mouseFire = false;
       this.touchAiming = false;
       this.touchFiring = false;
+      this.fireQueued = false;
+      this.reloadQueued = false;
+      this.meleeQueued = false;
+      this.actionQueued = false;
+      this.herbQueued = false;
+      this.turn180Queued = false;
+      this.pauseQueued = false;
+      this.inventoryQueued = false;
+      this.weaponSlotQueued = null;
+      this.weaponCycleQueued = 0;
+      this.lookAccumX = 0;
+      this.lookAccumY = 0;
       if (document.pointerLockElement === this.canvas) {
         document.exitPointerLock();
       }
     }
   }
 
+  public tryLockPointer(): void {
+    if (!this.active || this.isTouchDevice()) return;
+    if (document.pointerLockElement !== this.canvas) {
+      try {
+        const res = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        res?.catch?.(() => {});
+      } catch {
+        // Ignore if called outside gesture
+      }
+    }
+  }
+
   public isTouchDevice(): boolean {
-    return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    if (typeof window.matchMedia === 'function') {
+      return (
+        window.matchMedia('(pointer: coarse)').matches &&
+        !window.matchMedia('(any-pointer: fine)').matches
+      );
+    }
+    return false;
   }
 
   private bindEvents(): void {
@@ -99,8 +129,13 @@ export class InputManager {
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (!this.active) return;
-      if (document.pointerLockElement !== this.canvas && !this.isTouchDevice()) {
-        this.canvas.requestPointerLock?.();
+      if (document.pointerLockElement !== this.canvas) {
+        try {
+          const res = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+          res?.catch?.(() => {});
+        } catch {
+          // Ignore
+        }
       }
       if (e.button === 0) {
         this.mouseFire = true;

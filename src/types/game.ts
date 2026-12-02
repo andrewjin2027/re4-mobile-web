@@ -454,7 +454,7 @@ export const STAGES: StageConfig[] = [
     groundColor: 0x3b2f2c,
     ambientIntensity: 0.68,
     targetKills: 999,
-    playerStart: [2, 1.6, -34],
+    playerStart: [0, 1.6, -28],
     arenaRadius: 60,
     propSeed: 505,
     codecIntro: [

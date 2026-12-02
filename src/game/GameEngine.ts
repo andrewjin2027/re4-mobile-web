@@ -240,6 +240,8 @@ export class GameEngine {
   private worldGroup = new THREE.Group();
   private obstacles: Obstacle[] = [];
   private boxColliders: BoxCollider[] = [];
+  private shotBlockers: THREE.Object3D[] = [];
+  private cameraBlockers: THREE.Object3D[] = [];
   private props: BreakableProp[] = [];
   private enemies: EnemyEntity[] = [];
   private corpses: CorpseEntity[] = [];
@@ -275,6 +277,7 @@ export class GameEngine {
   private feedMessages: Array<{ text: string; timer: number }> = [];
 
   private raycaster = new THREE.Raycaster();
+  private camRaycaster = new THREE.Raycaster();
   private onHudUpdate: (hud: HudSnapshot) => void;
   private onStageEnd: (result: StageResult) => void;
   private onPauseRequest: () => void;
@@ -464,6 +467,8 @@ export class GameEngine {
     this.worldGroup.clear();
     this.obstacles = [];
     this.boxColliders = [];
+    this.shotBlockers = [];
+    this.cameraBlockers = [];
     this.props = [];
     this.enemies = [];
     this.corpses = [];
@@ -478,22 +483,24 @@ export class GameEngine {
   }
 
   /**
-   * Smooth cosine-interpolated winding mountain/village corridor from z=+46 (south) to z=-92 (north)
+   * Smooth cosine-interpolated outer canyon cliff corridor from z=+46 (south) to z=-92 (north).
+   * Chokepoints at Ravine Bridge, Gate 1, Grand Stairs, and Gate 2 use real visible 3D walls/fences
+   * rather than invisible mid-street spline pinching!
    */
   private getTrailBounds(z: number): { cx: number; hw: number } {
     const pts: Array<{ z: number; cx: number; hw: number }> = [
-      { z: -92, cx: 0, hw: 5.2 },
-      { z: -76, cx: 1, hw: 11.5 },
-      { z: -61, cx: 0, hw: 4.4 },
-      { z: -52, cx: 0, hw: 6.5 },
-      { z: -45, cx: 3, hw: 15.2 },
-      { z: -29, cx: 2.5, hw: 14.5 },
-      { z: -22, cx: -2, hw: 4.4 },
-      { z: -8, cx: -4.5, hw: 13.5 },
-      { z: 5, cx: -4.0, hw: 13.5 },
-      { z: 17, cx: -4.0, hw: 13.5 },
-      { z: 28, cx: -5.0, hw: 13.5 },
-      { z: 46, cx: -2, hw: 7.5 }
+      { z: -92, cx: 0, hw: 6.5 },
+      { z: -85, cx: 0, hw: 11.5 },
+      { z: -62, cx: 0, hw: 11.5 },
+      { z: -56, cx: 0, hw: 9.6 },
+      { z: -49, cx: 2.2, hw: 15.6 },
+      { z: -24, cx: 2.2, hw: 15.2 },
+      { z: -20, cx: -3.8, hw: 14.4 },
+      { z: -5, cx: -4.2, hw: 14.4 },
+      { z: 5, cx: -4.0, hw: 14.2 },
+      { z: 17, cx: -4.0, hw: 14.2 },
+      { z: 32, cx: -4.5, hw: 14.2 },
+      { z: 46, cx: -2.0, hw: 8.5 }
     ];
     if (z <= pts[0].z) return { cx: pts[0].cx, hw: pts[0].hw };
     const last = pts[pts.length - 1];
@@ -518,19 +525,22 @@ export class GameEngine {
    * Continuous 3D multi-tier elevation along the 140m journey:
    * - Zone 1 Forest Trail (z > 16): y = 0.0m (Safe Cabin floor = 0.16m)
    * - Ravine Wooden Bridge (6 <= z <= 16): climbs smoothly 0.0m -> 1.6m
-   * - Zone 2 & 3 Village Street & Plaza (-52 < z < 6): y = 1.6m
+   * - Zone 2 & 3 Village Street & Plaza (-50 < z < 6): y = 1.6m
    *   - Chief's Lore Cabin floor: y = 1.76m
-   *   - East Cliff Watchtower Deck (x in [10, 16.5], z in [-44, -35]): y = 3.8m (ramp z: -27 -> -35)
-   * - Grand Stone Staircase (-60 <= z <= -52): climbs smoothly 1.6m -> 3.2m
-   * - Zone 4 Sanctuary Summit (z < -60): y = 3.2m
+   *   - East Cliff Watchtower Deck (x in [10, 16.8], z in [-44.5, -34.5]): y = 3.8m (west ramp x: 3.5 -> 10.0)
+   * - Grand Stone Staircase (-57 <= z <= -50, |x| <= 4.2): climbs smoothly 1.6m -> 3.2m
+   * - Zone 4 Sanctuary Landing & Summit (z < -57): y = 3.2m
    */
   public getGroundHeight(x: number, z: number): number {
-    if (z < -60) return 3.2;
-    if (z <= -52 && z >= -60) {
-      return 1.6 + THREE.MathUtils.clamp((-52 - z) / 8.0, 0, 1) * 1.6;
+    if (z < -57.0) return 3.2;
+    if (z <= -50.0 && z >= -57.0) {
+      if (Math.abs(x) <= 4.2) {
+        return 1.6 + THREE.MathUtils.clamp((-50.0 - z) / 7.0, 0, 1) * 1.6;
+      }
+      return 1.6;
     }
     if (z < 6) {
-      // East cliffside watchtower deck (x: 10..16.5, z: -44.5..-34.5) & west-facing plaza ramp (x: 3.5..10.0, z: -41.0..-36.2)!
+      // East cliffside watchtower deck (x: 10..16.8, z: -44.5..-34.5) & west-facing plaza ramp (x: 3.5..10.0, z: -41.0..-36.2)!
       if (x >= 10.0 && x <= 16.8 && z >= -44.5 && z <= -34.5) return 3.8;
       if (x >= 3.5 && x < 10.0 && z >= -41.0 && z <= -36.2) {
         return 1.6 + THREE.MathUtils.clamp((x - 3.5) / 6.5, 0, 1) * 2.2;
@@ -548,7 +558,7 @@ export class GameEngine {
   }
 
   private isOnWoodSurface(x: number, z: number): boolean {
-    if (z >= 6 && z <= 16) return true; // Ravine wooden bridge
+    if (z >= 6 && z <= 16 && x >= 0.3 && x <= 5.7) return true; // Ravine wooden bridge
     if (x >= 3.5 && x <= 16.8 && z >= -44.5 && z <= -34.5) return true; // Watchtower & ramp
     if (x >= -15.4 && x <= -9.0 && z >= -12.6 && z <= -5.4) return true;
     if (x >= -16.4 && x <= -10.0 && z >= 24.4 && z <= 31.6) return true;
@@ -592,43 +602,46 @@ export class GameEngine {
     dirtTex.repeat.set(16, 22);
     const dirtMat = new THREE.MeshStandardMaterial({ map: dirtTex, color: 0xe8dfd2, roughness: 0.92 });
     const stoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, roughness: 0.9 });
+    const darkStoneMat = new THREE.MeshStandardMaterial({ map: TEXTURES.stone, color: 0x9b9ba8, roughness: 0.92 });
     const plankMat = new THREE.MeshStandardMaterial({ map: TEXTURES.planks, roughness: 0.86 });
     const railMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.9 });
 
     // 1. ZONE 1 LOWER FOREST BLUFF (z: +16.2 -> +52, top at y = 0) & VISIBLE DEEP RAVINE CHASM (z: +6 -> +16.2, y = -3.0)
-    const lowerGround = new THREE.Mesh(new THREE.BoxGeometry(56, 3.2, 36.0), dirtMat);
+    const lowerGround = new THREE.Mesh(new THREE.BoxGeometry(58, 3.2, 36.0), dirtMat);
     lowerGround.position.set(-4, -1.6, 34.2);
     lowerGround.receiveShadow = true;
     this.worldGroup.add(lowerGround);
 
     const chasmFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(56, 14),
+      new THREE.PlaneGeometry(58, 14),
       new THREE.MeshStandardMaterial({ color: 0x14110e, roughness: 0.98 })
     );
     chasmFloor.rotation.x = -Math.PI / 2;
     chasmFloor.position.set(-2, -3.0, 11);
     this.worldGroup.add(chasmFloor);
 
-    // Visible Wooden Cliffside Guardrail Fences along BOTH rims of the Ravine (leaving Bridge x=0.3..5.7 open!)
+    // Visible Wooden Cliffside Guardrail Fences along BOTH rims of the Ravine (leaving Bridge x=0.35..5.65 open!)
     const buildRimFence = (rimZ: number, rimY: number) => {
-      // Left rim segment (x: -18.0 -> +0.2)
-      const leftLen = 18.2;
+      // Left rim segment (x: -19.5 -> +0.2)
+      const leftLen = 19.7;
       const topBar = new THREE.Mesh(new THREE.BoxGeometry(leftLen, 0.14, 0.14), railMat);
-      topBar.position.set(-8.9, rimY + 0.95, rimZ);
+      topBar.position.set(-9.65, rimY + 0.95, rimZ);
       const midBar = new THREE.Mesh(new THREE.BoxGeometry(leftLen, 0.12, 0.12), railMat);
-      midBar.position.set(-8.9, rimY + 0.5, rimZ);
+      midBar.position.set(-9.65, rimY + 0.5, rimZ);
       this.worldGroup.add(topBar, midBar);
-      for (let px = -17.5; px <= 0.15; px += 2.5) {
+      for (let px = -19.0; px <= 0.15; px += 2.4) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.18), railMat);
         post.position.set(px, rimY + 0.55, rimZ);
         post.castShadow = true;
         this.worldGroup.add(post);
       }
-      // Right rim segment (x: +5.8 -> +10.5)
-      const rBar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.14, 0.14), railMat);
-      rBar.position.set(8.2, rimY + 0.95, rimZ);
-      this.worldGroup.add(rBar);
-      for (const px of [5.9, 8.2, 10.4]) {
+      // Right rim segment (x: +5.8 -> +12.0)
+      const rBar = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.14, 0.14), railMat);
+      rBar.position.set(8.9, rimY + 0.95, rimZ);
+      const rMid = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.12, 0.12), railMat);
+      rMid.position.set(8.9, rimY + 0.5, rimZ);
+      this.worldGroup.add(rBar, rMid);
+      for (const px of [5.9, 8.2, 10.5, 11.8]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.18), railMat);
         post.position.set(px, rimY + 0.55, rimZ);
         this.worldGroup.add(post);
@@ -652,7 +665,10 @@ export class GameEngine {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, bridgeLen), railMat);
       rail.position.set(3 + sx, 1.72, 11);
       rail.rotation.x = bridgePitch;
-      this.worldGroup.add(rail);
+      const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, bridgeLen), railMat);
+      midRail.position.set(3 + sx, 1.28, 11);
+      midRail.rotation.x = bridgePitch;
+      this.worldGroup.add(rail, midRail);
       for (const bz of [15, 11, 7]) {
         const postY = this.getGroundHeight(3, bz);
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.2, 0.22), railMat);
@@ -661,19 +677,21 @@ export class GameEngine {
       }
     }
 
-    // 2. ZONE 2 & 3 MID-TIER BLUFF DECK (z: -52 -> +6, top at y = 1.6m)
-    const midDeck = new THREE.Mesh(new THREE.BoxGeometry(54, 3.8, 58.2), dirtMat);
-    midDeck.position.set(-1, -0.3, -23);
+    // 2. ZONE 2 & 3 MID-TIER BLUFF DECK (z: -50.0 -> +6.1, top at y = 1.6m)
+    const midDeck = new THREE.Mesh(new THREE.BoxGeometry(56, 3.8, 56.2), dirtMat);
+    midDeck.position.set(-1, -0.3, -21.95);
     midDeck.receiveShadow = true;
     this.worldGroup.add(midDeck);
 
-    // EAST CLIFF WATCHTOWER IN ZONE 3 PLAZA (x: 10..16.5, z: -44.5..-34.5, top at y = 3.8m)
+    // EAST CLIFF WATCHTOWER IN ZONE 3 PLAZA (x: 10..16.8, z: -44.5..-34.5, top at y = 3.8m)
     // With wide wooden ramp extending WESTWARD directly into the open Plaza (x: 3.5 -> 10.0, z: -40.8..-36.4)!
     const watchDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 10.0), plankMat);
     watchDeck.position.set(13.4, 2.7, -39.5);
     watchDeck.castShadow = true;
     watchDeck.receiveShadow = true;
     this.worldGroup.add(watchDeck);
+    this.shotBlockers.push(watchDeck);
+    this.cameraBlockers.push(watchDeck);
 
     const wRampLen = Math.hypot(6.5, 2.2);
     const wRampAngle = Math.atan2(2.2, 6.5);
@@ -684,25 +702,123 @@ export class GameEngine {
     watchRamp.receiveShadow = true;
     this.worldGroup.add(watchRamp);
 
-    // 3. GRAND STONE STAIRCASE (z: -52 -> -60, y: 1.6 -> 3.2m) & ZONE 4 SUMMIT DECK (z: -60 -> -96, y = 3.2m)
-    const stairLen = Math.hypot(8.2, 1.6);
-    const stairPitch = Math.atan2(1.6, 8.0);
-    const grandStairs = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.35, stairLen), stoneMat);
-    grandStairs.position.set(0, 2.35, -56.0);
+    // Watchtower perimeter safety railings + edge colliders (leaving West ramp mouth x=3.5..10.0, z=-40.7..-36.5 open!)
+    const addDeckFenceX = (x1: number, x2: number, fz: number, fy: number) => {
+      const len = Math.abs(x2 - x1);
+      const midX = (x1 + x2) * 0.5;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(len, 0.13, 0.13), railMat);
+      bar.position.set(midX, fy + 0.92, fz);
+      const lowBar = new THREE.Mesh(new THREE.BoxGeometry(len, 0.1, 0.1), railMat);
+      lowBar.position.set(midX, fy + 0.48, fz);
+      this.worldGroup.add(bar, lowBar);
+      for (const px of [x1 + 0.1, midX, x2 - 0.1]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, 0.16), railMat);
+        p.position.set(px, fy + 0.5, fz);
+        this.worldGroup.add(p);
+      }
+    };
+    const addDeckFenceZ = (fx: number, z1: number, z2: number, fy: number) => {
+      const len = Math.abs(z2 - z1);
+      const midZ = (z1 + z2) * 0.5;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, len), railMat);
+      bar.position.set(fx, fy + 0.92, midZ);
+      const lowBar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, len), railMat);
+      lowBar.position.set(fx, fy + 0.48, midZ);
+      this.worldGroup.add(bar, lowBar);
+      for (const pz of [z1 + 0.1, midZ, z2 - 0.1]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, 0.16), railMat);
+        p.position.set(fx, fy + 0.5, pz);
+        this.worldGroup.add(p);
+      }
+    };
+    addDeckFenceX(10.05, 16.75, -44.4, 3.8);
+    addDeckFenceX(10.05, 16.75, -34.6, 3.8);
+    addDeckFenceZ(16.7, -44.4, -34.6, 3.8);
+    addDeckFenceZ(10.1, -44.4, -40.85, 3.8);
+    addDeckFenceZ(10.1, -36.35, -34.6, 3.8);
+
+    // Watchtower Ramp sloped side handrails & colliders
+    for (const rz of [-40.85, -36.35]) {
+      const rRail = new THREE.Mesh(new THREE.BoxGeometry(wRampLen, 0.13, 0.13), railMat);
+      rRail.position.set(6.75, 3.56, rz);
+      rRail.rotation.z = wRampAngle;
+      this.worldGroup.add(rRail);
+      for (const rx of [3.7, 6.75, 9.8]) {
+        const py = this.getGroundHeight(rx, -38.6);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.95, 0.15), railMat);
+        post.position.set(rx, py + 0.46, rz);
+        this.worldGroup.add(post);
+      }
+    }
+    // Watchtower & Ramp edge colliders
+    this.boxColliders.push(
+      { minX: 10.0, maxX: 16.9, minZ: -44.6, maxZ: -44.25 }, // North rail
+      { minX: 10.0, maxX: 16.9, minZ: -34.75, maxZ: -34.4 }, // South rail
+      { minX: 16.55, maxX: 16.95, minZ: -44.6, maxZ: -34.4 }, // East rail
+      { minX: 9.92, maxX: 10.25, minZ: -44.6, maxZ: -40.75 }, // West rail (north of ramp)
+      { minX: 9.92, maxX: 10.25, minZ: -36.45, maxZ: -34.4 }, // West rail (south of ramp)
+      { minX: 3.65, maxX: 10.1, minZ: -41.05, maxZ: -40.72 }, // Ramp north handrail
+      { minX: 3.65, maxX: 10.1, minZ: -36.48, maxZ: -36.15 }  // Ramp south handrail
+    );
+
+    // 3. GRAND STONE STAIRCASE (z: -50 -> -57, x: -4.1..+4.1, y: 1.6 -> 3.2m),
+    //    SOLID FLANKING STONE RETAINING TERRACES (NO VOID CHASM!), & ZONE 4 SUMMIT DECK (z: -57 -> -96, y = 3.2m)
+    const stairLen = Math.hypot(7.2, 1.6);
+    const stairPitch = Math.atan2(1.6, 7.0);
+    const grandStairs = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.35, stairLen), stoneMat);
+    grandStairs.position.set(0, 2.35, -53.5);
     grandStairs.rotation.x = stairPitch;
     grandStairs.receiveShadow = true;
     this.worldGroup.add(grandStairs);
 
-    const summitDeck = new THREE.Mesh(new THREE.BoxGeometry(44, 5.4, 38), stoneMat);
-    summitDeck.position.set(0, 0.5, -79);
+    // Carved 3D stepped stone treads & side balustrades on Grand Staircase
+    for (let stepIdx = 0; stepIdx < 10; stepIdx++) {
+      const sz = -50.35 - stepIdx * 0.7;
+      const sy = 1.6 + ((stepIdx + 0.5) / 10) * 1.6;
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.18, 0.72), darkStoneMat);
+      tread.position.set(0, sy - 0.06, sz);
+      tread.receiveShadow = true;
+      this.worldGroup.add(tread);
+    }
+    for (const sx of [-4.05, 4.05]) {
+      const bal = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, stairLen), darkStoneMat);
+      bal.position.set(sx, 2.95, -53.5);
+      bal.rotation.x = stairPitch;
+      bal.castShadow = true;
+      this.worldGroup.add(bal);
+    }
+
+    // Solid Stone Retaining Cliff Terraces on BOTH sides of Grand Stairs (z: -57.2 -> -50.0) so zero void exists!
+    for (const side of [-1, 1]) {
+      const retainBlock = new THREE.Mesh(new THREE.BoxGeometry(19.0, 3.6, 7.3), darkStoneMat);
+      retainBlock.position.set(side * 13.5, 1.4, -53.55);
+      retainBlock.castShadow = true;
+      retainBlock.receiveShadow = true;
+      const parapetSouth = new THREE.Mesh(new THREE.BoxGeometry(19.0, 1.05, 0.55), stoneMat);
+      parapetSouth.position.set(side * 13.5, 3.72, -50.25);
+      const parapetNorth = new THREE.Mesh(new THREE.BoxGeometry(19.0, 1.05, 0.55), stoneMat);
+      parapetNorth.position.set(side * 13.5, 3.72, -56.95);
+      this.worldGroup.add(retainBlock, parapetSouth, parapetNorth);
+      this.shotBlockers.push(retainBlock, parapetSouth, parapetNorth);
+      this.cameraBlockers.push(retainBlock, parapetSouth, parapetNorth);
+    }
+    this.boxColliders.push(
+      { minX: -26.0, maxX: -3.85, minZ: -57.25, maxZ: -49.85 },
+      { minX: 3.85, maxX: 26.0, minZ: -57.25, maxZ: -49.85 }
+    );
+
+    const summitDeck = new THREE.Mesh(new THREE.BoxGeometry(46, 5.4, 39.2), stoneMat);
+    summitDeck.position.set(0, 0.5, -76.5);
     summitDeck.receiveShadow = true;
     this.worldGroup.add(summitDeck);
 
     // Winding cobblestone road pavers visually guiding the player onto the bridge & up the canyon!
     const getRoadGuideX = (z: number): number => {
       if (z >= 16) return THREE.MathUtils.lerp(3.0, -2.0, THREE.MathUtils.clamp((z - 16) / 26, 0, 1));
-      if (z >= -8) return THREE.MathUtils.lerp(-3.5, 3.0, THREE.MathUtils.clamp((z - -8) / 14, 0, 1));
-      return this.getTrailBounds(z).cx;
+      if (z >= -8) return THREE.MathUtils.lerp(-3.2, 3.0, THREE.MathUtils.clamp((z - -8) / 14, 0, 1));
+      if (z >= -24) return THREE.MathUtils.lerp(-2.0, -3.2, THREE.MathUtils.clamp((z - -24) / 16, 0, 1));
+      if (z >= -50) return THREE.MathUtils.lerp(0.0, -2.0, THREE.MathUtils.clamp((z - -50) / 26, 0, 1));
+      return 0;
     };
     const roadMat = new THREE.MeshStandardMaterial({
       map: TEXTURES.stone,
@@ -711,7 +827,7 @@ export class GameEngine {
     });
     for (let rz = 44; rz >= -88; rz -= 3.5) {
       if (rz >= 6 && rz <= 16) continue; // skip bridge
-      if (rz <= -52 && rz >= -60) continue; // skip stairs
+      if (rz <= -50 && rz >= -57) continue; // skip stairs
       const cx = getRoadGuideX(rz);
       const nextCx = getRoadGuideX(rz - 3.5);
       const roadY = this.getGroundHeight(cx, rz) + 0.025;
@@ -723,21 +839,40 @@ export class GameEngine {
       this.worldGroup.add(slab);
     }
 
+    // Helper ensuring procedurally placed border rocks/trees NEVER clip into cabins, watchtower, bridges, or stairs!
+    const overlapsLandmark = (px: number, pz: number, margin: number): boolean => {
+      // Cabin 1 (-16.4..-10.0, 24.4..31.6)
+      if (px > -16.4 - margin && px < -9.2 + margin && pz > 24.4 - margin && pz < 31.6 + margin) return true;
+      // Cabin 2 (-15.4..-9.0, -12.6..-5.4)
+      if (px > -15.4 - margin && px < -8.2 + margin && pz > -12.6 - margin && pz < -5.4 + margin) return true;
+      // Watchtower & Ramp (3.5..16.8, -44.5..-34.5)
+      if (px > 3.2 - margin && px < 16.8 + margin && pz > -44.5 - margin && pz < -34.5 + margin) return true;
+      // Ravine Bridge (0.3..5.7, 5.5..16.5)
+      if (px > 0.3 - margin && px < 5.7 + margin && pz > 5.5 - margin && pz < 16.5 + margin) return true;
+      // Grand Stairs (-4.3..4.3, -57.2..-49.8)
+      if (px > -4.3 - margin && px < 4.3 + margin && pz > -57.2 - margin && pz < -49.8 + margin) return true;
+      return false;
+    };
+
     // 4. ORGANIC CANYON CLIFFS & DEAD TREES STRICTLY OUTSIDE WALKABLE BOUNDS
     const rand = this.seededRandom(stage.propSeed);
     for (let cz = 47; cz >= -93; cz -= 4.2) {
       const { cx, hw } = this.getTrailBounds(cz);
       for (const side of [-1, 1]) {
-        const edgeX = cx + side * (hw + 3.8 + rand() * 0.8);
-        const baseY = cz < -58 ? 3.0 : cz < 6 ? 1.4 : -0.2;
-        const cliff = createCliffRockMesh(4.6 + rand() * 2.0, 5.2 + rand() * 2.6, isCastle);
-        cliff.position.set(edgeX, baseY, cz);
-        cliff.rotation.y = rand() * Math.PI * 2;
-        this.worldGroup.add(cliff);
+        const edgeX = cx + side * (hw + 4.4 + rand() * 0.8);
+        const baseY = cz < -56 ? 3.0 : cz < 6 ? 1.4 : -0.2;
+        if (!overlapsLandmark(edgeX, cz, 4.2)) {
+          const cliff = createCliffRockMesh(4.6 + rand() * 1.8, 5.2 + rand() * 2.4, isCastle);
+          cliff.position.set(edgeX, baseY, cz);
+          cliff.rotation.y = rand() * Math.PI * 2;
+          this.worldGroup.add(cliff);
+        }
 
-        if (!isCastle && rand() < 0.45) {
+        const treeX = cx + side * (hw + 1.6);
+        const treeZ = cz + 1.4;
+        if (!isCastle && rand() < 0.45 && !overlapsLandmark(treeX, treeZ, 2.2)) {
           const tree = createDeadTreeMesh();
-          tree.position.set(cx + side * (hw + 1.4), Math.max(0, baseY + 0.2), cz + 1.4);
+          tree.position.set(treeX, Math.max(0, baseY + 0.2), treeZ);
           tree.rotation.y = rand() * Math.PI * 2;
           this.worldGroup.add(tree);
         }
@@ -749,7 +884,7 @@ export class GameEngine {
       southRock.position.set(bx, 0, 48.5);
       this.worldGroup.add(southRock);
 
-      if (Math.abs(bx) > 3.2) {
+      if (Math.abs(bx) > 3.4) {
         const northRock = createCliffRockMesh(5.2, 5.8, isCastle);
         northRock.position.set(bx, 3.2, -92.5);
         this.worldGroup.add(northRock);
@@ -763,6 +898,7 @@ export class GameEngine {
     typewriter.position.set(-14.8, 0.16, 26.2);
     typewriter.rotation.y = Math.PI / 2;
     this.worldGroup.add(typewriter);
+    this.obstacles.push({ x: -14.8, z: 26.2, radius: 0.52 });
     this.interactables.push({
       id: 'typewriter_save',
       kind: 'typewriter',
@@ -782,6 +918,7 @@ export class GameEngine {
       loreMesh.position.set(-14.0, 1.76, -7.2);
       loreMesh.rotation.y = Math.PI / 2;
       this.worldGroup.add(loreMesh);
+      this.obstacles.push({ x: -14.0, z: -7.2, radius: 0.45 });
       this.interactables.push({
         id: 'lore_note',
         kind: 'lore',
@@ -794,12 +931,40 @@ export class GameEngine {
       });
     }
 
-    // 6. GATE 1 (z = -22, x = -2, y = 1.6m) + SHOOTABLE YELLOW PADLOCK!
+    // Helper for solid fortified flanking barricade walls stretching from Gate pillars to canyon cliffs!
+    const buildFortifiedFlankWall = (x1: number, x2: number, wallZ: number, baseY: number, h: number) => {
+      const wLen = Math.abs(x2 - x1);
+      const midX = (x1 + x2) * 0.5;
+      const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(wLen, h, 1.15), darkStoneMat);
+      wallMesh.position.set(midX, baseY + h * 0.5, wallZ);
+      wallMesh.castShadow = true;
+      wallMesh.receiveShadow = true;
+      const capMesh = new THREE.Mesh(new THREE.BoxGeometry(wLen, 0.28, 1.35), railMat);
+      capMesh.position.set(midX, baseY + h + 0.12, wallZ);
+      this.worldGroup.add(wallMesh, capMesh);
+      this.shotBlockers.push(wallMesh);
+      this.cameraBlockers.push(wallMesh);
+    };
+
+    // 6. GATE 1 (z = -22, x = -2, y = 1.6m) + FLANKING VILLAGE WALLS + SHOOTABLE YELLOW PADLOCK!
     this.gate1Parts = createDoubleGateMesh(5.6, 3.8);
     this.gate1Parts.root.position.set(-2, 1.6, -22);
     this.gate1Parts.leftDoor.rotation.y = this.gate1Angle;
     this.gate1Parts.rightDoor.rotation.y = -this.gate1Angle;
     this.worldGroup.add(this.gate1Parts.root);
+    for (const c of this.gate1Parts.root.children) {
+      if (c instanceof THREE.Mesh) {
+        this.shotBlockers.push(c);
+        this.cameraBlockers.push(c);
+      }
+    }
+    buildFortifiedFlankWall(-20.5, -6.1, -22.0, 1.6, 3.6);
+    buildFortifiedFlankWall(2.1, 19.5, -22.0, 1.6, 3.6);
+    // Permanent colliders for Gate 1 flanking walls + stone pillars (leaving 5.5m doorway x in [-4.75, +0.75]!)
+    this.boxColliders.push(
+      { minX: -26.0, maxX: -4.75, minZ: -22.65, maxZ: -21.35 },
+      { minX: 0.75, maxX: 26.0, minZ: -22.65, maxZ: -21.35 }
+    );
 
     if (!this.gate1Open) {
       const padlock = createPadlockMesh();
@@ -819,45 +984,67 @@ export class GameEngine {
       });
     }
 
-    // 7. GATE 2 (z = -61, x = 0, y = 3.2m) + 3-RING EMBLEM PUZZLE PEDESTAL!
+    // 7. GATE 2 (z = -61, x = 0, y = 3.2m) + FLANKING SANCTUARY WALLS + 3-RING EMBLEM PUZZLE PEDESTAL!
     this.gate2Parts = createDoubleGateMesh(5.6, 4.0);
     this.gate2Parts.root.position.set(0, 3.2, -61);
     this.gate2Parts.leftDoor.rotation.y = this.gate2Angle;
     this.gate2Parts.rightDoor.rotation.y = -this.gate2Angle;
     this.worldGroup.add(this.gate2Parts.root);
+    for (const c of this.gate2Parts.root.children) {
+      if (c instanceof THREE.Mesh) {
+        this.shotBlockers.push(c);
+        this.cameraBlockers.push(c);
+      }
+    }
+    buildFortifiedFlankWall(-15.5, -4.1, -61.0, 3.2, 3.9);
+    buildFortifiedFlankWall(4.1, 15.5, -61.0, 3.2, 3.9);
+    // Permanent colliders for Gate 2 flanking walls + stone pillars (leaving 5.5m doorway x in [-2.75, +2.75]!)
+    this.boxColliders.push(
+      { minX: -26.0, maxX: -2.75, minZ: -61.65, maxZ: -60.35 },
+      { minX: 2.75, maxX: 26.0, minZ: -61.65, maxZ: -60.35 }
+    );
 
     if (stage.puzzle) {
+      // Grounded cleanly on the flat y=3.2m Sanctuary Stone Landing (z in [-61, -57])!
       const pedestal = createPuzzlePedestalMesh();
-      pedestal.position.set(-3.1, 3.2, -58.4);
+      pedestal.position.set(-4.2, 3.2, -59.0);
       this.worldGroup.add(pedestal);
+      this.obstacles.push({ x: -4.2, z: -59.0, radius: 0.76 });
       this.interactables.push({
         id: 'stage_puzzle',
         kind: 'puzzle',
         label: `[E] 调查石碑机关：${stage.puzzle.title}`,
-        x: -3.1,
+        x: -4.2,
         y: 3.2,
-        z: -58.4,
+        z: -59.0,
         radius: 2.7,
         mesh: pedestal
       });
     }
 
-    // 8. CHAPTER EXIT ARCHWAY AT NORTH SUMMIT (z = -89.5, x = 0, y = 3.2m)
+    // 8. CHAPTER EXIT ARCHWAY AT NORTH SUMMIT (z = -89.5, x = 0, y = 3.2m) + FLANKING WALL COLLIDERS
     const exitArch = createExitArchMesh();
     exitArch.position.set(0, 3.2, -89.5);
     this.worldGroup.add(exitArch);
     this.exitPortalMesh = exitArch.getObjectByName('exitPortal') as THREE.Mesh | null;
+    buildFortifiedFlankWall(-12.0, -2.9, -89.5, 3.2, 4.0);
+    buildFortifiedFlankWall(2.9, 12.0, -89.5, 3.2, 4.0);
+    this.boxColliders.push(
+      { minX: -24.0, maxX: -1.8, minZ: -91.2, maxZ: -88.9 },
+      { minX: 1.8, maxX: 24.0, minZ: -91.2, maxZ: -88.9 }
+    );
 
-    // 9. GUIDING TORCHES ALONG THE 140m TRAIL
+    // 9. GUIDING TORCHES ALONG THE 140m TRAIL (placed beside pillars/fences, never blocking walkways!)
     for (const [tx, tz] of [
-      [-5, 34],
-      [0.2, 16.5],
-      [5.8, 5.5],
-      [-5.2, -19.5],
-      [3.2, -35.6],
-      [-3.8, -52.5],
-      [4.2, -74],
-      [-3.2, -87]
+      [-6.8, 34.0],
+      [-0.35, 16.65],
+      [6.35, 5.4],
+      [-8.3, -6.2],
+      [-5.5, -20.8],
+      [3.2, -41.45],
+      [-4.6, -49.2],
+      [3.6, -59.8],
+      [-2.8, -88.2]
     ]) {
       const ty = this.getGroundHeight(tx, tz);
       const post = new THREE.Mesh(
@@ -873,19 +1060,20 @@ export class GameEngine {
       const light = new THREE.PointLight(0xff9940, 2.0, 20);
       light.position.set(tx, ty + 2.6, tz);
       this.worldGroup.add(post, flame, light);
+      this.obstacles.push({ x: tx, z: tz, radius: 0.2 });
     }
 
     // 10. BREAKABLE CRATES & EXPLOSIVE BARRELS DISTRIBUTED ACROSS ALL 4 ZONES
     const fixedProps: Array<{ kind: 'crate' | 'barrel'; x: number; z: number }> = [
-      { kind: 'crate', x: -14.5, z: 30.2 }, // Inside Safe Cabin
+      { kind: 'crate', x: -14.6, z: 30.2 }, // Inside Safe Cabin
       { kind: 'crate', x: -1.5, z: 22.0 },  // Zone 1 Trailside
       { kind: 'barrel', x: -3.2, z: -4.5 }, // Zone 2 Village Street ambush barrel!
-      { kind: 'crate', x: 1.5, z: -13.5 },  // Zone 2 Street crate
-      { kind: 'barrel', x: 0.5, z: -34.0 }, // Zone 3 Plaza center barrel!
-      { kind: 'barrel', x: -5.5, z: -43.0 }, // Zone 3 Plaza north barrel!
-      { kind: 'crate', x: 14.2, z: -41.5 }, // On East Cliff Watchtower!
-      { kind: 'crate', x: -6.5, z: -72.0 }, // Zone 4 Summit crate
-      { kind: 'barrel', x: 4.5, z: -77.0 }  // Zone 4 Boss courtyard barrel!
+      { kind: 'crate', x: 2.2, z: -13.5 },  // Zone 2 Street crate
+      { kind: 'barrel', x: 0.2, z: -33.5 }, // Zone 3 Plaza center barrel!
+      { kind: 'barrel', x: -5.8, z: -43.5 }, // Zone 3 Plaza north barrel!
+      { kind: 'crate', x: 14.5, z: -42.2 }, // On East Cliff Watchtower!
+      { kind: 'crate', x: -7.2, z: -72.0 }, // Zone 4 Summit crate
+      { kind: 'barrel', x: 4.8, z: -76.5 }  // Zone 4 Boss courtyard barrel!
     ];
 
     for (const fp of fixedProps) {
@@ -909,12 +1097,12 @@ export class GameEngine {
     }
 
     // Watchtower high-ground reward
-    this.spawnPickup('ammo_shotgun', 6, 14.5, -37.5, 3.8, '🔫 霰弹枪弹药 x6', 0.5);
+    this.spawnPickup('ammo_shotgun', 6, 14.5, -37.2, 3.8, '🔫 霰弹枪弹药 x6', 0.5);
 
     if (stage.isMercenaries) {
       this.spawnPickup('time_bonus', 30, -2, 26, 0, '⏱ 时间沙漏 (+30s)', 0.5);
       this.spawnPickup('time_bonus', 30, -4, -10, 1.6, '⏱ 时间沙漏 (+30s)', 0.5);
-      this.spawnPickup('time_bonus', 30, 14.0, -39.5, 3.8, '⏱ 时间沙漏 (+30s)', 0.5);
+      this.spawnPickup('time_bonus', 30, 13.6, -39.5, 3.8, '⏱ 时间沙漏 (+30s)', 0.5);
       this.spawnPickup('time_bonus', 30, 0, -78, 3.2, '⏱ 时间沙漏 (+30s)', 0.5);
     }
 
@@ -936,6 +1124,7 @@ export class GameEngine {
     });
     this.dustPoints = new THREE.Points(moteGeo, moteMat);
     this.worldGroup.add(this.dustPoints);
+    this.worldGroup.updateMatrixWorld(true);
   }
 
   private addEastFacingCabin(cx: number, cy: number, cz: number, w: number, d: number): void {
@@ -943,6 +1132,14 @@ export class GameEngine {
     cabin.position.set(cx, cy, cz);
     cabin.rotation.y = Math.PI / 2; // Open doorway faces +X (EAST, directly toward main road!)
     this.worldGroup.add(cabin);
+
+    // Register solid wooden cabin walls & roof as bullet/laser & third-person camera blockers!
+    cabin.children.forEach((child, idx) => {
+      if (child instanceof THREE.Mesh && idx > 0) {
+        this.shotBlockers.push(child);
+        this.cameraBlockers.push(child);
+      }
+    });
 
     const hw = w / 2; // span along Z
     const hd = d / 2; // span along X
@@ -966,12 +1163,12 @@ export class GameEngine {
 
     // Ravine Chasm Guardrail (z in [5.75, 16.25]): ONLY passable across the Wooden Bridge (x in [0.4, 5.6])!
     if (z - radius < 16.25 && z + radius > 5.75) {
-      if (x - radius < 0.35 || x + radius > 5.65) return true;
+      if (x - radius < 0.38 || x + radius > 5.62) return true;
     }
 
-    // Closed Gate 1 blocks z = -22!
+    // Closed Gate 1 blocks doorway at z = -22!
     if (!this.gate1Open && Math.abs(z - -22) < 0.65 + radius) return true;
-    // Closed Gate 2 blocks z = -61!
+    // Closed Gate 2 blocks doorway at z = -61!
     if (!this.gate2Open && Math.abs(z - -61) < 0.65 + radius) return true;
 
     for (const o of this.obstacles) {
@@ -982,9 +1179,10 @@ export class GameEngine {
         return true;
       }
     }
-    // Compare instantaneous terrain height delta so smooth ramps/stairs never snag, while sheer ledges block!
+    // Block sheer height discontinuities in BOTH directions (stepping into cliff OR falling off unrailed ledge)
+    // while allowing smooth continuous traversal along every bridge, ramp, staircase & 0.16m doorstep!
     const nextY = this.getGroundHeight(x, z);
-    if (nextY - prevGroundY > 0.65) return true;
+    if (Math.abs(nextY - prevGroundY) > 0.65) return true;
     return false;
   }
 
@@ -1280,9 +1478,10 @@ export class GameEngine {
     }
   }
 
-  private hitsProp(x: number, z: number, r: number): boolean {
+  private hitsProp(x: number, z: number, r: number, refY = this.playerY): boolean {
     for (const p of this.props) {
-      if (Math.abs(p.y - this.playerY) < 1.2 && Math.hypot(x - p.x, z - p.z) < p.radius + r) return true;
+      if (p.kind === 'padlock') continue;
+      if (Math.abs(p.y - refY) < 1.2 && Math.hypot(x - p.x, z - p.z) < p.radius + r) return true;
     }
     return false;
   }
@@ -1309,11 +1508,39 @@ export class GameEngine {
     const shakeX = (Math.random() - 0.5) * this.cameraShake * 0.18;
     const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.18;
 
-    const camX = this.playerX - forwardX * this.camDist + rightX * this.camShoulder + shakeX;
-    const camY = this.playerY + 1.64 - forwardY * this.camDist + shakeY;
-    const camZ = this.playerZ - forwardZ * this.camDist + rightZ * this.camShoulder;
+    let camX = this.playerX - forwardX * this.camDist + rightX * this.camShoulder + shakeX;
+    let camY = Math.max(this.playerY + 0.5, this.playerY + 1.64 - forwardY * this.camDist + shakeY);
+    let camZ = this.playerZ - forwardZ * this.camDist + rightZ * this.camShoulder;
 
-    this.camera.position.set(camX, Math.max(this.playerY + 0.5, camY), camZ);
+    // Prevent camera from clipping behind cabin walls, gate walls, or cliff terraces!
+    if (this.cameraBlockers.length > 0) {
+      const anchor = new THREE.Vector3(
+        this.playerX + rightX * (this.camShoulder * 0.35),
+        this.playerY + 1.54,
+        this.playerZ + rightZ * (this.camShoulder * 0.35)
+      );
+      const desired = new THREE.Vector3(camX, camY, camZ);
+      const rayVec = desired.clone().sub(anchor);
+      const rayLen = rayVec.length();
+      if (rayLen > 0.05) {
+        this.camRaycaster.set(anchor, rayVec.normalize());
+        this.camRaycaster.far = rayLen;
+        const camHits = this.camRaycaster.intersectObjects(this.cameraBlockers, false);
+        if (camHits.length > 0 && camHits[0].distance < rayLen) {
+          const safeDist = Math.max(0.55, camHits[0].distance - 0.24);
+          anchor.addScaledVector(this.camRaycaster.ray.direction, safeDist);
+          camX = anchor.x;
+          camY = anchor.y;
+          camZ = anchor.z;
+        }
+      }
+    }
+
+    // Also keep camera safely above sloped bridges & grand stairs!
+    const groundAtCam = this.getGroundHeight(camX, camZ);
+    camY = Math.max(camY, groundAtCam + 0.42);
+
+    this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(
       this.playerX + forwardX * 14 + rightX * (aiming ? 0.12 : 0.25),
       this.playerY + 1.48 + forwardY * 14,
@@ -1343,7 +1570,7 @@ export class GameEngine {
     if (showLaser) {
       (this.leon.laserLine.material as THREE.LineBasicMaterial).color.setHex(wCfg.laserColor);
       this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
-      const targets: THREE.Object3D[] = [];
+      const targets: THREE.Object3D[] = [...this.shotBlockers];
       for (const e of this.enemies) targets.push(...e.parts.hitboxes);
       for (const p of this.props) targets.push(p.mesh);
 
@@ -1397,7 +1624,7 @@ export class GameEngine {
     this.ejectShellCasing(muzzleWorld, wId === 'shotgun' ? 0xc42222 : 0xe6be4c);
 
     const dmg = getWeaponDamage(wId, wState);
-    const targets: THREE.Object3D[] = [];
+    const targets: THREE.Object3D[] = [...this.shotBlockers];
     for (const e of this.enemies) targets.push(...e.parts.hitboxes);
     for (const p of this.props) targets.push(p.mesh);
 
@@ -1422,6 +1649,9 @@ export class GameEngine {
           this.damageEnemy(enemy, dmg * mult, isHead, isLegs, wId === 'shotgun' || wId === 'magnum');
           this.spawnParticles(hit.point, 0xaa1118, isHead ? 10 : 4);
         }
+      } else {
+        // Bullet stopped cleanly by a solid cabin/stone wall!
+        this.spawnParticles(hit.point, 0x9c9488, 3);
       }
     }
   }
@@ -1697,7 +1927,7 @@ export class GameEngine {
       if (!c.lootSpawned && c.age >= 0.52) {
         c.lootSpawned = true;
         for (const item of c.pendingLoot) {
-          this.spawnPickup(item.type, item.amount, c.x + item.dx, c.z + item.dz, c.y, item.label, 3.0);
+          this.spawnPickup(item.type, item.amount, c.x + item.dx, c.z + item.dz, c.y, item.label, 3.0, c.x, c.z);
         }
       }
 
@@ -1760,28 +1990,28 @@ export class GameEngine {
   private spawnEnemy(type: EnemyType, zoneIdx = -1): void {
     const zoneSpawns: Record<number, Array<[number, number]>> = {
       0: [
-        [-2, 24],
-        [-7, 20],
-        [2, 18]
+        [-3.5, 25.5],
+        [-7.5, 20.5],
+        [2.2, 19.5]
       ],
       1: [
-        [-1, -2],
-        [-6, -10],
-        [2, -14],
-        [-3, -17]
+        [-1.2, -1.5],
+        [-5.8, -9.5],
+        [2.5, -9.0],
+        [-2.5, -16.8]
       ],
       2: [
-        [-1, -30],
-        [6, -35],
-        [-5, -42],
-        [3, -47],
-        [13, -39]
+        [-2.0, -29.0],
+        [5.5, -31.5],
+        [-2.5, -40.5],
+        [2.5, -46.0],
+        [12.6, -38.8]
       ],
       3: [
-        [0, -72],
-        [-5, -77],
-        [5, -79],
-        [0, -83]
+        [0.0, -70.0],
+        [-4.8, -76.5],
+        [4.8, -81.5],
+        [0.0, -83.5]
       ]
     };
 
@@ -1798,9 +2028,27 @@ export class GameEngine {
     }
 
     const pick = pool[Math.floor(Math.random() * pool.length)];
-    const x = pick[0] + (Math.random() - 0.5) * 2.4;
-    const z = pick[1] + (Math.random() - 0.5) * 2.4;
-    const y = this.getGroundHeight(x, z);
+    let x = pick[0];
+    let z = pick[1];
+    let y = this.getGroundHeight(x, z);
+
+    // Guarantee enemy never spawns embedded in a crate, barrel, wall, or right on top of Leon!
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const jitter = attempt === 11 ? 0 : 2.2;
+      const cx = pick[0] + (Math.random() - 0.5) * jitter;
+      const cz = pick[1] + (Math.random() - 0.5) * jitter;
+      const cy = this.getGroundHeight(cx, cz);
+      if (
+        !this.isBlocked(cx, cz, 0.48, cy) &&
+        !this.hitsProp(cx, cz, 0.55, cy) &&
+        Math.hypot(cx - this.playerX, cz - this.playerZ) > 2.2
+      ) {
+        x = cx;
+        z = cz;
+        y = cy;
+        break;
+      }
+    }
 
     const id = this.nextEntityId++;
     const parts = createEnemyRig(type, id, id * 7);
@@ -1842,6 +2090,92 @@ export class GameEngine {
     });
   }
 
+  /**
+   * Smart multi-zone chokepoint waypoint router so enemies cleanly cross Cabins, Watchtower Ramp,
+   * Ravine Bridge, Gate 1, Grand Stone Staircase, and Gate 2 without ever getting stuck behind walls!
+   */
+  private getEnemyNavTarget(e: EnemyEntity): [number, number] {
+    const eInCab1 = e.x < -9.9 && e.z >= 24.3 && e.z <= 31.7;
+    const pInCab1 = this.playerX < -9.9 && this.playerZ >= 24.3 && this.playerZ <= 31.7;
+    const eInCab2 = e.x < -8.9 && e.z >= -12.7 && e.z <= -5.3;
+    const pInCab2 = this.playerX < -8.9 && this.playerZ >= -12.7 && this.playerZ <= -5.3;
+    const eOnTower = e.x >= 3.6 && e.z >= -44.7 && e.z <= -34.3 && (e.y > 2.05 || (e.z >= -40.8 && e.z <= -36.4));
+    const pOnTower =
+      this.playerX >= 3.6 &&
+      this.playerZ >= -44.7 &&
+      this.playerZ <= -34.3 &&
+      (this.playerY > 2.05 || (this.playerZ >= -40.8 && this.playerZ <= -36.4));
+
+    // 1. Exit local sub-areas onto main road/plaza first when player is outside
+    if (eInCab1 && !pInCab1) {
+      return Math.abs(e.z - 28.0) > 0.85 ? [-11.4, 28.0] : [-8.3, 28.0];
+    }
+    if (eInCab2 && !pInCab2) {
+      return Math.abs(e.z - -9.0) > 0.85 ? [-10.4, -9.0] : [-7.3, -9.0];
+    }
+    if (eOnTower && !pOnTower) {
+      if (e.x > 10.2 && Math.abs(e.z - -38.6) > 1.25) return [11.5, -38.6];
+      return [2.4, -38.6];
+    }
+
+    // 2. Inter-zone Northbound (-Z) & Southbound (+Z) chokepoint traversal
+    if (this.playerZ < e.z) {
+      // Moving North (-Z)
+      if (e.z > 5.6 && this.playerZ < 5.6) {
+        return e.z > 16.2 && (e.x < 1.3 || e.x > 4.7) ? [3.0, 17.3] : [3.0, 4.6];
+      }
+      if (e.z > -22.7 && this.playerZ < -22.7) {
+        if (!this.gate1Open) return [-2.0, -20.5];
+        return e.z > -21.2 && Math.abs(e.x - -2.0) > 1.8 ? [-2.0, -20.4] : [-2.0, -23.6];
+      }
+      if (e.z > -57.3 && this.playerZ < -57.3) {
+        return e.z > -49.8 && Math.abs(e.x) > 2.6 ? [0.0, -48.6] : [0.0, -58.2];
+      }
+      if (e.z > -61.7 && this.playerZ < -61.7) {
+        if (!this.gate2Open) return [0.0, -59.6];
+        return e.z > -60.2 && Math.abs(e.x) > 1.8 ? [0.0, -59.6] : [0.0, -62.6];
+      }
+    } else {
+      // Moving South (+Z)
+      if (e.z < -60.3 && this.playerZ > -60.3) {
+        if (!this.gate2Open) return [0.0, -62.4];
+        return e.z < -61.8 && Math.abs(e.x) > 1.8 ? [0.0, -62.4] : [0.0, -59.4];
+      }
+      if (e.z < -49.7 && this.playerZ > -49.7) {
+        return e.z < -57.2 && Math.abs(e.x) > 2.6 ? [0.0, -58.2] : [0.0, -48.6];
+      }
+      if (e.z < -21.3 && this.playerZ > -21.3) {
+        if (!this.gate1Open) return [-2.0, -23.4];
+        return e.z < -22.8 && Math.abs(e.x - -2.0) > 1.8 ? [-2.0, -23.5] : [-2.0, -20.4];
+      }
+      if (e.z < 16.4 && this.playerZ > 16.4) {
+        return e.z < 5.8 && (e.x < 1.3 || e.x > 4.7) ? [3.0, 4.6] : [3.0, 17.3];
+      }
+    }
+
+    // 3. Enter player's local sub-area once inside the same zone
+    if (!eInCab1 && pInCab1) {
+      if (e.x < -9.5 && Math.abs(e.z - 28.0) > 0.85) {
+        return [-8.3, e.z < 28.0 ? 23.6 : 32.4];
+      }
+      return Math.abs(e.z - 28.0) > 0.85 ? [-8.3, 28.0] : [-11.8, 28.0];
+    }
+    if (!eInCab2 && pInCab2) {
+      if (e.x < -8.5 && Math.abs(e.z - -9.0) > 0.85) {
+        return [-7.3, e.z < -9.0 ? -13.4 : -4.6];
+      }
+      return Math.abs(e.z - -9.0) > 0.85 ? [-7.3, -9.0] : [-10.8, -9.0];
+    }
+    if (!eOnTower && pOnTower) {
+      if (e.x > 3.8 && Math.abs(e.z - -38.6) > 1.35) {
+        return [2.3, e.z < -38.6 ? -41.8 : -35.4];
+      }
+      return Math.abs(e.z - -38.6) > 1.35 ? [2.3, -38.6] : [11.8, -38.6];
+    }
+
+    return [this.playerX, this.playerZ];
+  }
+
   private updateEnemies(dt: number): void {
     for (const e of this.enemies) {
       if (e.hitFlash > 0) e.hitFlash -= dt;
@@ -1851,7 +2185,8 @@ export class GameEngine {
       if (Math.hypot(e.knockbackVx, e.knockbackVz) > 0.1) {
         const nx = e.x + e.knockbackVx * dt;
         const nz = e.z + e.knockbackVz * dt;
-        if (!this.isBlocked(nx, nz, 0.45, e.y)) {
+        const egY = this.getGroundHeight(e.x, e.z);
+        if (!this.isBlocked(nx, nz, 0.45, egY) && !this.hitsProp(nx, nz, 0.45, egY)) {
           e.x = nx;
           e.z = nz;
         }
@@ -1861,17 +2196,24 @@ export class GameEngine {
 
       e.y = THREE.MathUtils.lerp(e.y, this.getGroundHeight(e.x, e.z), Math.min(1, dt * 12));
 
-      const dx = this.playerX - e.x;
-      const dz = this.playerZ - e.z;
-      const dist = Math.hypot(dx, dz) || 1;
+      const playerDx = this.playerX - e.x;
+      const playerDz = this.playerZ - e.z;
+      const dist = Math.hypot(playerDx, playerDz) || 1;
+      const [navX, navZ] = this.getEnemyNavTarget(e);
+      const navDx = navX - e.x;
+      const navDz = navZ - e.z;
+      const navDist = Math.hypot(navDx, navDz) || 1;
+
       const isAggroSprint = dist < 7.5 && e.type !== 'chainsaw';
       let isMoving = false;
 
       if (e.staggerTimer > 0) {
         e.staggerTimer -= dt;
       } else {
-        // Smooth yaw turn toward player
-        const targetYaw = Math.atan2(dx, dz);
+        // Smooth yaw turn toward navigation direction (or player when in close combat)
+        const lookDx = dist < 3.5 ? playerDx : navDx;
+        const lookDz = dist < 3.5 ? playerDz : navDz;
+        const targetYaw = Math.atan2(lookDx, lookDz);
         let diff = targetYaw - e.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -1882,10 +2224,10 @@ export class GameEngine {
           e.windupTimer -= dt;
           if (e.windupTimer <= 0) {
             e.swingTimer = 0.32;
-            // Slight attack lunge step forward!
-            const lx = e.x + (dx / dist) * 0.28;
-            const lz = e.z + (dz / dist) * 0.28;
-            if (!this.isBlocked(lx, lz, 0.42, e.y)) {
+            const lx = e.x + (playerDx / dist) * 0.28;
+            const lz = e.z + (playerDz / dist) * 0.28;
+            const egY = this.getGroundHeight(e.x, e.z);
+            if (!this.isBlocked(lx, lz, 0.42, egY) && !this.hitsProp(lx, lz, 0.42, egY)) {
               e.x = lx;
               e.z = lz;
             }
@@ -1902,12 +2244,30 @@ export class GameEngine {
           isMoving = true;
           const activeSpeed = e.speed * (isAggroSprint ? 1.28 : 1.0);
           const step = activeSpeed * dt;
-          const nx = e.x + (dx / dist) * step;
-          const nz = e.z + (dz / dist) * step;
+          const ux = navDx / navDist;
+          const uz = navDz / navDist;
+          const prevX = e.x;
+          const prevZ = e.z;
           const egY = this.getGroundHeight(e.x, e.z);
-          if (!this.isBlocked(nx, e.z, 0.42, egY)) e.x = nx;
+          const nx = e.x + ux * step;
+          if (!this.isBlocked(nx, e.z, 0.42, egY) && !this.hitsProp(nx, e.z, 0.42, egY)) e.x = nx;
           const egY2 = this.getGroundHeight(e.x, e.z);
-          if (!this.isBlocked(e.x, nz, 0.42, egY2)) e.z = nz;
+          const nz = e.z + uz * step;
+          if (!this.isBlocked(e.x, nz, 0.42, egY2) && !this.hitsProp(e.x, nz, 0.42, egY2)) e.z = nz;
+
+          // Tangential obstacle steering if blocked head-on by a barrel, crate, or pillar
+          if (Math.hypot(e.x - prevX, e.z - prevZ) < step * 0.25) {
+            const sideSign = e.id % 2 === 0 ? 1 : -1;
+            for (const sgn of [sideSign, -sideSign]) {
+              const sx = prevX + -uz * sgn * step;
+              const sz = prevZ + ux * sgn * step;
+              if (!this.isBlocked(sx, sz, 0.42, egY) && !this.hitsProp(sx, sz, 0.42, egY)) {
+                e.x = sx;
+                e.z = sz;
+                break;
+              }
+            }
+          }
           e.walkPhase += dt * (activeSpeed * 3.1);
         }
       }
@@ -1944,6 +2304,34 @@ export class GameEngine {
     }
   }
 
+  private findSafeDropSpot(
+    x: number,
+    z: number,
+    refY: number,
+    fallbackX?: number,
+    fallbackZ?: number
+  ): { x: number; z: number; y: number } {
+    const isOk = (px: number, pz: number): boolean => {
+      const py = this.getGroundHeight(px, pz);
+      return Math.abs(py - refY) < 0.45 && !this.isBlocked(px, pz, 0.28, refY);
+    };
+    if (isOk(x, z)) return { x, z, y: this.getGroundHeight(x, z) };
+
+    const cx = fallbackX ?? x;
+    const cz = fallbackZ ?? z;
+    if (isOk(cx, cz)) return { x: cx, z: cz, y: this.getGroundHeight(cx, cz) };
+
+    for (const r of [0.45, 0.85, 1.35]) {
+      for (let k = 0; k < 8; k++) {
+        const ang = (k * Math.PI) / 4;
+        const tx = cx + Math.cos(ang) * r;
+        const tz = cz + Math.sin(ang) * r;
+        if (isOk(tx, tz)) return { x: tx, z: tz, y: this.getGroundHeight(tx, tz) };
+      }
+    }
+    return { x: cx, z: cz, y: refY };
+  }
+
   private spawnPickup(
     type: PickupType,
     amount: number,
@@ -1951,22 +2339,54 @@ export class GameEngine {
     z: number,
     groundY: number,
     label: string,
-    initialVy = 3.6
+    initialVy = 3.6,
+    fallbackX?: number,
+    fallbackZ?: number
   ): void {
+    const safe = this.findSafeDropSpot(x, z, groundY, fallbackX, fallbackZ);
     const mesh = createPickupMesh(type);
-    mesh.position.set(x, groundY + 0.35, z);
+    mesh.position.set(safe.x, safe.y + 0.35, safe.z);
     this.worldGroup.add(mesh);
     this.pickups.push({
       id: this.nextEntityId++,
       type,
       label,
       amount,
-      x,
-      y: groundY + 0.35,
-      z,
+      x: safe.x,
+      y: safe.y + 0.35,
+      z: safe.z,
       vy: initialVy,
       mesh
     });
+  }
+
+  public dropCaseItemToGround(item: CaseItem): void {
+    let pType: PickupType | null = null;
+    let label = '';
+    if (item.kind === 'herb_green') {
+      pType = 'herb';
+      label = '🌿 绿草药';
+    } else if (item.kind === 'herb_red') {
+      pType = 'red_herb';
+      label = '🌺 红草药';
+    } else if (item.kind.startsWith('ammo_')) {
+      pType = item.kind as PickupType;
+      label = `🔫 弹药 x${item.quantity}`;
+    }
+    if (pType && this.running) {
+      this.spawnPickup(
+        pType,
+        item.quantity,
+        this.playerX + 0.45,
+        this.playerZ + 0.35,
+        this.playerY,
+        label,
+        1.8,
+        this.playerX,
+        this.playerZ
+      );
+      this.pushFeed(`📦 空间不足，已放到地面：${label}`);
+    }
   }
 
   private findNearestPickup(maxDist: number): PickupEntity | null {
@@ -2141,7 +2561,7 @@ export class GameEngine {
       this.playerZ > 16 ? '林间山径' :
       this.playerZ >= 6 ? '峡谷木桥' :
       this.playerZ > -22 ? '迷雾村道' :
-      this.playerZ > -52 ? '中央广场' :
+      this.playerZ > -50 ? '中央广场' :
       this.playerZ >= -61 ? '圣殿石阶' :
       '山顶圣殿';
 
@@ -2169,10 +2589,12 @@ export class GameEngine {
       objectiveText = '道路已肃清！向北穿过发光的翠绿撤离石拱门';
     }
 
-    // Helpful hint if standing right in front of locked Gate 1
+    // Helpful hint if standing right in front of locked Gate 1 or unactivated Exit Arch
     let activePrompt = interactPrompt;
     if (!activePrompt && !this.gate1Open && Math.abs(this.playerZ - -22) < 3.4) {
       activePrompt = '🔒 铁栅门已上锁：开枪或挥刀击碎门上的黄色铜锁！';
+    } else if (!activePrompt && !this.stage.isMercenaries && this.playerZ <= -85.2 && this.enemies.length > 0) {
+      activePrompt = `⚠️ 撤离门尚未激活：请先肃清剩余 ${this.enemies.length} 名敌人！`;
     }
 
     // Understated close-range-only drop tags (< 5.2m) so drops never clutter the screen!

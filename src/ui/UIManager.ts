@@ -5,6 +5,7 @@ import {
   autoSortCase,
   canCombineCaseItems,
   combineCaseItems,
+  findFreeSlot,
   getItemDimensions,
   getOverlappingItems,
   isAreaInBounds,
@@ -119,6 +120,7 @@ export class UIManager {
     this.screen = 'playing';
     this.engine.setPaused(false);
     this.renderHud();
+    this.input.tryLockPointer();
   }
 
   /**
@@ -141,11 +143,55 @@ export class UIManager {
     let lastHoverCol = 0;
     let lastHoverRow = 0;
 
-    const closeCase = () => {
-      // Safely restore held case item if player closes while holding one
-      if (heldItem && heldOrigin === 'case' && heldBackup) {
-        this.save.caseItems.push(heldBackup);
+    const tryRestoreHeldToCase = (): boolean => {
+      if (!heldItem) return true;
+      if (heldOrigin === 'pending') {
+        pendingItem = heldItem;
         heldItem = null;
+        heldOrigin = null;
+        heldBackup = null;
+        return true;
+      }
+      if (heldBackup) {
+        const bDim = getItemDimensions(heldBackup);
+        if (
+          isAreaInBounds(this.save.caseCols, this.save.caseRows, heldBackup.col, heldBackup.row, bDim.w, bDim.h) &&
+          getOverlappingItems(this.save.caseItems, heldBackup.col, heldBackup.row, bDim.w, bDim.h).length === 0
+        ) {
+          this.save.caseItems.push(heldBackup);
+          selectedUid = heldBackup.uid;
+          heldItem = null;
+          heldOrigin = null;
+          heldBackup = null;
+          return true;
+        }
+      }
+      const free = findFreeSlot(this.save.caseCols, this.save.caseRows, this.save.caseItems, heldItem.kind);
+      if (free) {
+        const placed: CaseItem = { ...heldItem, col: free.col, row: free.row, rotated: free.rotated };
+        this.save.caseItems.push(placed);
+        selectedUid = placed.uid;
+        heldItem = null;
+        heldOrigin = null;
+        heldBackup = null;
+        return true;
+      }
+      return false;
+    };
+
+    const closeCase = () => {
+      if (heldItem && !tryRestoreHeldToCase()) {
+        if (CASE_ITEM_META[heldItem.kind].weaponId) {
+          this.sound.playPuzzleError();
+          statusMsg = '⚠️ 手中的武器尚无空位放置！请先整理腾出格子放下武器再关闭手提箱。';
+          renderCase();
+          return;
+        }
+        // Excess herb/ammo swapped out of a full case -> drop safely beside Leon on the ground!
+        this.engine.dropCaseItemToGround(heldItem);
+        heldItem = null;
+        heldOrigin = null;
+        heldBackup = null;
       }
       syncSaveFromCase(this.save);
       this.engine.syncSave(this.save);
@@ -484,8 +530,11 @@ export class UIManager {
 
       this.root.querySelector('#btn-grab-pending')?.addEventListener('click', () => {
         if (!pendingItem) return;
-        if (heldItem && heldOrigin === 'case' && heldBackup) {
-          this.save.caseItems.push(heldBackup);
+        if (heldItem && !tryRestoreHeldToCase()) {
+          this.sound.playPuzzleError();
+          statusMsg = '⚠️ 请先将手中的物品放入手提箱或丢弃！';
+          renderCase();
+          return;
         }
         heldItem = pendingItem;
         pendingItem = null;
@@ -496,13 +545,10 @@ export class UIManager {
       });
 
       this.root.querySelector('#btn-case-sort')?.addEventListener('click', () => {
-        if (heldItem && heldOrigin === 'case' && heldBackup) {
-          this.save.caseItems.push(heldBackup);
-          heldItem = null;
-          heldOrigin = null;
-          heldBackup = null;
-        }
         autoSortCase(this.save);
+        if (heldItem && heldOrigin === 'case') {
+          tryRestoreHeldToCase();
+        }
         this.sound.playPickup(false);
         statusMsg = '✨ 已按武器、弹药、草药自动紧凑排列！';
         renderCase();
@@ -511,24 +557,24 @@ export class UIManager {
       this.root.querySelector('#btn-case-close')?.addEventListener('click', () => closeCase());
       this.root.querySelector('#btn-item-rotate')?.addEventListener('click', () => rotateHeldOrSelected());
       this.root.querySelector('#btn-item-putback')?.addEventListener('click', () => {
-        if (heldItem && heldOrigin === 'case' && heldBackup) {
-          this.save.caseItems.push(heldBackup);
-          selectedUid = heldBackup.uid;
-          heldItem = null;
-          heldOrigin = null;
-          heldBackup = null;
-          this.sound.playTypewriter();
+        if (heldItem && heldOrigin === 'case') {
+          if (tryRestoreHeldToCase()) {
+            this.sound.playTypewriter();
+          } else {
+            this.sound.playPuzzleError();
+            statusMsg = '⚠️ 原位置已被其他物品占用且箱内无空位！';
+          }
           renderCase();
         }
       });
 
       this.root.querySelector('#btn-item-equip')?.addEventListener('click', () => {
         if (inspectedMeta?.weaponId) {
-          if (heldItem && heldOrigin === 'case' && heldBackup) {
-            this.save.caseItems.push(heldBackup);
-            heldItem = null;
-            heldOrigin = null;
-            heldBackup = null;
+          if (heldItem && heldOrigin === 'case' && !tryRestoreHeldToCase()) {
+            this.sound.playPuzzleError();
+            statusMsg = '⚠️ 请先在网格中放下此武器再装备！';
+            renderCase();
+            return;
           }
           this.save.equippedWeapon = inspectedMeta.weaponId;
           this.engine.syncSave(this.save);
