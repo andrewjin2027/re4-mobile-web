@@ -489,11 +489,11 @@ export class GameEngine {
       { z: -45, cx: 3, hw: 15.2 },
       { z: -29, cx: 2.5, hw: 14.5 },
       { z: -22, cx: -2, hw: 4.4 },
-      { z: -8, cx: -5, hw: 13.0 },
-      { z: 6, cx: 3, hw: 3.5 },
-      { z: 16, cx: 3, hw: 3.5 },
-      { z: 28, cx: -6, hw: 13.2 },
-      { z: 46, cx: -2, hw: 7.2 }
+      { z: -8, cx: -4.5, hw: 13.5 },
+      { z: 5, cx: -4.0, hw: 13.5 },
+      { z: 17, cx: -4.0, hw: 13.5 },
+      { z: 28, cx: -5.0, hw: 13.5 },
+      { z: 46, cx: -2, hw: 7.5 }
     ];
     if (z <= pts[0].z) return { cx: pts[0].cx, hw: pts[0].hw };
     const last = pts[pts.length - 1];
@@ -535,23 +535,23 @@ export class GameEngine {
       if (x >= 3.5 && x < 10.0 && z >= -41.0 && z <= -36.2) {
         return 1.6 + THREE.MathUtils.clamp((x - 3.5) / 6.5, 0, 1) * 2.2;
       }
-      // Chief's cabin wood floor in Zone 2 Street
-      if (x >= -16.1 && x <= -8.9 && z >= -11.2 && z <= -4.8) return 1.76;
+      // Chief's cabin wood floor in Zone 2 Street (east-facing cabin at cx=-12.2, cz=-9, d=6.4, w=7.2)
+      if (x >= -15.4 && x <= -9.0 && z >= -12.6 && z <= -5.4) return 1.76;
       return 1.6;
     }
     if (z >= 6 && z <= 16) {
       return THREE.MathUtils.clamp((16 - z) / 10.0, 0, 1) * 1.6;
     }
-    // Hunter's Safe Cabin wood floor in Zone 1 Forest
-    if (x >= -17.1 && x <= -9.9 && z >= 24.8 && z <= 31.2) return 0.16;
+    // Hunter's Safe Cabin wood floor in Zone 1 Forest (east-facing cabin at cx=-13.2, cz=28, d=6.4, w=7.2)
+    if (x >= -16.4 && x <= -10.0 && z >= 24.4 && z <= 31.6) return 0.16;
     return 0;
   }
 
   private isOnWoodSurface(x: number, z: number): boolean {
     if (z >= 6 && z <= 16) return true; // Ravine wooden bridge
     if (x >= 3.5 && x <= 16.8 && z >= -44.5 && z <= -34.5) return true; // Watchtower & ramp
-    if (x >= -16.1 && x <= -8.9 && z >= -11.2 && z <= -4.8) return true;
-    if (x >= -17.1 && x <= -9.9 && z >= 24.8 && z <= 31.2) return true;
+    if (x >= -15.4 && x <= -9.0 && z >= -12.6 && z <= -5.4) return true;
+    if (x >= -16.4 && x <= -10.0 && z >= 24.4 && z <= 31.6) return true;
     return false;
   }
 
@@ -595,20 +595,47 @@ export class GameEngine {
     const plankMat = new THREE.MeshStandardMaterial({ map: TEXTURES.planks, roughness: 0.86 });
     const railMat = new THREE.MeshStandardMaterial({ map: TEXTURES.wood, roughness: 0.9 });
 
-    // 1. ZONE 1 LOWER FOREST GROUND (z: +15 -> +52, y = 0) & RAVINE CHASM (z: +6 -> +16, y = -2.2)
-    const lowerGround = new THREE.Mesh(new THREE.PlaneGeometry(56, 44), dirtMat);
-    lowerGround.rotation.x = -Math.PI / 2;
-    lowerGround.position.set(-4, 0, 35);
+    // 1. ZONE 1 LOWER FOREST BLUFF (z: +16.2 -> +52, top at y = 0) & VISIBLE DEEP RAVINE CHASM (z: +6 -> +16.2, y = -3.0)
+    const lowerGround = new THREE.Mesh(new THREE.BoxGeometry(56, 3.2, 36.0), dirtMat);
+    lowerGround.position.set(-4, -1.6, 34.2);
     lowerGround.receiveShadow = true;
     this.worldGroup.add(lowerGround);
 
     const chasmFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(56, 14),
-      new THREE.MeshStandardMaterial({ color: 0x1e1a16, roughness: 0.98 })
+      new THREE.MeshStandardMaterial({ color: 0x14110e, roughness: 0.98 })
     );
     chasmFloor.rotation.x = -Math.PI / 2;
-    chasmFloor.position.set(0, -2.2, 11);
+    chasmFloor.position.set(-2, -3.0, 11);
     this.worldGroup.add(chasmFloor);
+
+    // Visible Wooden Cliffside Guardrail Fences along BOTH rims of the Ravine (leaving Bridge x=0.3..5.7 open!)
+    const buildRimFence = (rimZ: number, rimY: number) => {
+      // Left rim segment (x: -18.0 -> +0.2)
+      const leftLen = 18.2;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(leftLen, 0.14, 0.14), railMat);
+      topBar.position.set(-8.9, rimY + 0.95, rimZ);
+      const midBar = new THREE.Mesh(new THREE.BoxGeometry(leftLen, 0.12, 0.12), railMat);
+      midBar.position.set(-8.9, rimY + 0.5, rimZ);
+      this.worldGroup.add(topBar, midBar);
+      for (let px = -17.5; px <= 0.15; px += 2.5) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.18), railMat);
+        post.position.set(px, rimY + 0.55, rimZ);
+        post.castShadow = true;
+        this.worldGroup.add(post);
+      }
+      // Right rim segment (x: +5.8 -> +10.5)
+      const rBar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.14, 0.14), railMat);
+      rBar.position.set(8.2, rimY + 0.95, rimZ);
+      this.worldGroup.add(rBar);
+      for (const px of [5.9, 8.2, 10.4]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.18), railMat);
+        post.position.set(px, rimY + 0.55, rimZ);
+        this.worldGroup.add(post);
+      }
+    };
+    buildRimFence(16.25, 0.0);
+    buildRimFence(5.75, 1.6);
 
     // RAVINE SLOPED WOODEN BRIDGE (z: +16 [y=0] -> z: +6 [y=1.6], centered at x = +3)
     const bridgeLen = Math.hypot(10.2, 1.6);
@@ -671,7 +698,12 @@ export class GameEngine {
     summitDeck.receiveShadow = true;
     this.worldGroup.add(summitDeck);
 
-    // Winding cobblestone road pavers visually guiding the player forward!
+    // Winding cobblestone road pavers visually guiding the player onto the bridge & up the canyon!
+    const getRoadGuideX = (z: number): number => {
+      if (z >= 16) return THREE.MathUtils.lerp(3.0, -2.0, THREE.MathUtils.clamp((z - 16) / 26, 0, 1));
+      if (z >= -8) return THREE.MathUtils.lerp(-3.5, 3.0, THREE.MathUtils.clamp((z - -8) / 14, 0, 1));
+      return this.getTrailBounds(z).cx;
+    };
     const roadMat = new THREE.MeshStandardMaterial({
       map: TEXTURES.stone,
       color: isCastle ? 0xb5b5c4 : 0x9c8b74,
@@ -680,8 +712,8 @@ export class GameEngine {
     for (let rz = 44; rz >= -88; rz -= 3.5) {
       if (rz >= 6 && rz <= 16) continue; // skip bridge
       if (rz <= -52 && rz >= -60) continue; // skip stairs
-      const { cx } = this.getTrailBounds(rz);
-      const nextCx = this.getTrailBounds(rz - 3.5).cx;
+      const cx = getRoadGuideX(rz);
+      const nextCx = getRoadGuideX(rz - 3.5);
       const roadY = this.getGroundHeight(cx, rz) + 0.025;
       const slab = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 4.1), roadMat);
       slab.rotation.x = -Math.PI / 2;
@@ -691,21 +723,21 @@ export class GameEngine {
       this.worldGroup.add(slab);
     }
 
-    // 4. ORGANIC CANYON CLIFFS & DEAD TREES LINING THE WINDING CORRIDOR
+    // 4. ORGANIC CANYON CLIFFS & DEAD TREES STRICTLY OUTSIDE WALKABLE BOUNDS
     const rand = this.seededRandom(stage.propSeed);
     for (let cz = 47; cz >= -93; cz -= 4.2) {
       const { cx, hw } = this.getTrailBounds(cz);
       for (const side of [-1, 1]) {
-        const edgeX = cx + side * (hw + 2.4 + rand() * 0.8);
+        const edgeX = cx + side * (hw + 3.8 + rand() * 0.8);
         const baseY = cz < -58 ? 3.0 : cz < 6 ? 1.4 : -0.2;
-        const cliff = createCliffRockMesh(4.6 + rand() * 2.2, 5.2 + rand() * 2.6, isCastle);
+        const cliff = createCliffRockMesh(4.6 + rand() * 2.0, 5.2 + rand() * 2.6, isCastle);
         cliff.position.set(edgeX, baseY, cz);
         cliff.rotation.y = rand() * Math.PI * 2;
         this.worldGroup.add(cliff);
 
         if (!isCastle && rand() < 0.45) {
           const tree = createDeadTreeMesh();
-          tree.position.set(cx + side * (hw + 0.7), Math.max(0, baseY + 0.2), cz + 1.4);
+          tree.position.set(cx + side * (hw + 1.4), Math.max(0, baseY + 0.2), cz + 1.4);
           tree.rotation.y = rand() * Math.PI * 2;
           this.worldGroup.add(tree);
         }
@@ -724,37 +756,39 @@ export class GameEngine {
       }
     }
 
-    // 5. ENTERABLE HOUSES ALONG THE JOURNEY
-    // House 1 (Zone 1 Forest Clearing: Hunter's Safe Cabin with Typewriter!)
-    this.addEnterableCabin(-13.5, 0, 28, 7.2, 6.4);
+    // 5. ENTERABLE HOUSES FACING EAST DIRECTLY ONTO THE ROAD!
+    // House 1 (Zone 1 Forest Clearing: Hunter's Safe Cabin facing East toward the road!)
+    this.addEastFacingCabin(-13.2, 0, 28, 7.2, 6.4);
     const typewriter = createTypewriterMesh();
-    typewriter.position.set(-15.3, 0.16, 26.2);
+    typewriter.position.set(-14.8, 0.16, 26.2);
+    typewriter.rotation.y = Math.PI / 2;
     this.worldGroup.add(typewriter);
     this.interactables.push({
       id: 'typewriter_save',
       kind: 'typewriter',
       label: '[E] 打字机存档 (SAVE)',
-      x: -15.3,
+      x: -14.8,
       y: 0.16,
       z: 26.2,
       radius: 2.3,
       mesh: typewriter
     });
 
-    // House 2 (Zone 2 Village Street: Chief's Cabin at y = 1.6m with Lore Clue & Ruby!)
-    this.addEnterableCabin(-12.5, 1.6, -8, 7.2, 6.4);
-    this.spawnPickup('treasure', 800, -14.4, -9.6, 1.76, '💎 精致红宝石 (800 PTAS)', 0.5);
+    // House 2 (Zone 2 Village Street: Chief's Cabin at y = 1.6m facing East onto the street!)
+    this.addEastFacingCabin(-12.2, 1.6, -9, 7.2, 6.4);
+    this.spawnPickup('treasure', 800, -14.0, -10.8, 1.76, '💎 精致红宝石 (800 PTAS)', 0.5);
     if (stage.loreNote) {
       const loreMesh = createLoreNoteMesh();
-      loreMesh.position.set(-10.6, 1.76, -9.6);
+      loreMesh.position.set(-14.0, 1.76, -7.2);
+      loreMesh.rotation.y = Math.PI / 2;
       this.worldGroup.add(loreMesh);
       this.interactables.push({
         id: 'lore_note',
         kind: 'lore',
         label: `[E] 阅读 ${stage.loreNote.title}`,
-        x: -10.6,
+        x: -14.0,
         y: 1.76,
-        z: -9.6,
+        z: -7.2,
         radius: 2.3,
         mesh: loreMesh
       });
@@ -843,11 +877,11 @@ export class GameEngine {
 
     // 10. BREAKABLE CRATES & EXPLOSIVE BARRELS DISTRIBUTED ACROSS ALL 4 ZONES
     const fixedProps: Array<{ kind: 'crate' | 'barrel'; x: number; z: number }> = [
-      { kind: 'crate', x: -11.5, z: 26.5 }, // Inside Safe Cabin
+      { kind: 'crate', x: -14.5, z: 30.2 }, // Inside Safe Cabin
       { kind: 'crate', x: -1.5, z: 22.0 },  // Zone 1 Trailside
       { kind: 'barrel', x: -3.2, z: -4.5 }, // Zone 2 Village Street ambush barrel!
       { kind: 'crate', x: 1.5, z: -13.5 },  // Zone 2 Street crate
-      { kind: 'barrel', x: 1.5, z: -35.0 }, // Zone 3 Plaza center barrel!
+      { kind: 'barrel', x: 0.5, z: -34.0 }, // Zone 3 Plaza center barrel!
       { kind: 'barrel', x: -5.5, z: -43.0 }, // Zone 3 Plaza north barrel!
       { kind: 'crate', x: 14.2, z: -41.5 }, // On East Cliff Watchtower!
       { kind: 'crate', x: -6.5, z: -72.0 }, // Zone 4 Summit crate
@@ -904,19 +938,23 @@ export class GameEngine {
     this.worldGroup.add(this.dustPoints);
   }
 
-  private addEnterableCabin(cx: number, cy: number, cz: number, w: number, d: number): void {
+  private addEastFacingCabin(cx: number, cy: number, cz: number, w: number, d: number): void {
     const cabin = createEnterableCabinMesh(w, d, 3.6);
     cabin.position.set(cx, cy, cz);
+    cabin.rotation.y = Math.PI / 2; // Open doorway faces +X (EAST, directly toward main road!)
     this.worldGroup.add(cabin);
 
-    const hw = w / 2;
-    const hd = d / 2;
+    const hw = w / 2; // span along Z
+    const hd = d / 2; // span along X
     const t = 0.35;
-    this.boxColliders.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz - hd + t });
-    this.boxColliders.push({ minX: cx - hw, maxX: cx - hw + t, minZ: cz - hd, maxZ: cz + hd });
-    this.boxColliders.push({ minX: cx + hw - t, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd });
-    this.boxColliders.push({ minX: cx - hw, maxX: cx - 1.1, minZ: cz + hd - t, maxZ: cz + hd });
-    this.boxColliders.push({ minX: cx + 1.1, maxX: cx + hw, minZ: cz + hd - t, maxZ: cz + hd });
+    // West back wall (x = cx - hd)
+    this.boxColliders.push({ minX: cx - hd, maxX: cx - hd + t, minZ: cz - hw, maxZ: cz + hw });
+    // North & South side walls (z = cz - hw, z = cz + hw)
+    this.boxColliders.push({ minX: cx - hd, maxX: cx + hd, minZ: cz - hw, maxZ: cz - hw + t });
+    this.boxColliders.push({ minX: cx - hd, maxX: cx + hd, minZ: cz + hw - t, maxZ: cz + hw });
+    // East front wall (x = cx + hd) with wide 2.5m doorway centered at cz!
+    this.boxColliders.push({ minX: cx + hd - t, maxX: cx + hd, minZ: cz - hw, maxZ: cz - 1.25 });
+    this.boxColliders.push({ minX: cx + hd - t, maxX: cx + hd, minZ: cz + 1.25, maxZ: cz + hw });
   }
 
   private isBlocked(x: number, z: number, radius: number, prevGroundY: number): boolean {
@@ -925,6 +963,11 @@ export class GameEngine {
 
     const { cx, hw } = this.getTrailBounds(z);
     if (x - radius < cx - hw || x + radius > cx + hw) return true;
+
+    // Ravine Chasm Guardrail (z in [5.75, 16.25]): ONLY passable across the Wooden Bridge (x in [0.4, 5.6])!
+    if (z - radius < 16.25 && z + radius > 5.75) {
+      if (x - radius < 0.35 || x + radius > 5.65) return true;
+    }
 
     // Closed Gate 1 blocks z = -22!
     if (!this.gate1Open && Math.abs(z - -22) < 0.65 + radius) return true;

@@ -677,12 +677,13 @@ export function createEnterableCabinMesh(width = 7.2, depth = 6.4, height = 3.6)
   rightWall.receiveShadow = true;
   cabin.add(rightWall);
 
-  const sideW = (width - 2.2) / 2;
+  const doorW = 2.5;
+  const sideW = (width - doorW) / 2;
   const frontL = new THREE.Mesh(new THREE.BoxGeometry(sideW, height, t), wallMat);
   frontL.position.set(-width / 2 + sideW / 2, height / 2, depth / 2 - t / 2);
   const frontR = new THREE.Mesh(new THREE.BoxGeometry(sideW, height, t), wallMat);
   frontR.position.set(width / 2 - sideW / 2, height / 2, depth / 2 - t / 2);
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, t), wallMat);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorW, 0.85, t), wallMat);
   lintel.position.set(0, height - 0.425, depth / 2 - t / 2);
   cabin.add(frontL, frontR, lintel);
 
